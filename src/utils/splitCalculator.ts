@@ -288,7 +288,7 @@ export function calculateSplit(bill: BillRecord): SplitSummary {
 export function buildWhatsAppShareText(bill: BillRecord, summary: SplitSummary): string {
   const lines: string[] = [];
   const title = bill.title.trim() || 'Patungan Bareng';
-  lines.push(`🧾 *PATUNGAN: ${title}*`);
+  lines.push(`🧾 *Order: ${title}*`);
   lines.push(`📅 ${formatDateShort(bill.dateISO)}`);
   lines.push(`💰 *Total Tagihan: ${formatRupiah(summary.grandTotal)}*`);
 

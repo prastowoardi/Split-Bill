@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  Modal,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -37,6 +36,8 @@ import { calculateSplit } from '../utils/splitCalculator';
 import { ParsedReceiptResult } from '../utils/receiptParser';
 import { ReceiptImportModal } from '../components/ReceiptImportModal';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
+import { BottomSheetModal } from '../components/BottomSheetModal';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { showAlert, showConfirm } from '../utils/platformAlert';
 import { scanReceiptWithGemini } from '../utils/geminiReceiptScanner';
 
@@ -58,7 +59,10 @@ export function BillEditorScreen({
   onSaveAndContinue,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const { keyboardHeight, keyboardVisible } = useKeyboardHeight();
   const [bill, setBill] = useState<BillRecord>(initialBill);
+  const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [friendNameInput, setFriendNameInput] = useState('');
 
   // Quick add item state
@@ -94,6 +98,13 @@ export function BillEditorScreen({
 
   const summary = useMemo(() => calculateSplit(bill), [bill]);
 
+  const showToast = (text: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ text, tone });
+    setTimeout(() => {
+      setToast((curr) => (curr?.text === text ? null : curr));
+    }, 3000);
+  };
+
   const hapticTap = () => {
     Haptics.selectionAsync().catch(() => {});
   };
@@ -110,7 +121,7 @@ export function BillEditorScreen({
       (p) => p.name.toLowerCase() === clean.toLowerCase()
     );
     if (exists) {
-      showAlert('Sudah ada', `"${clean}" sudah ada di daftar peserta.`);
+      showToast(`"${clean}" sudah ada di daftar peserta.`, 'error');
       return;
     }
     hapticTap();
@@ -155,11 +166,11 @@ export function BillEditorScreen({
     const cleanName = itemName.trim();
     const unitPrice = parseCurrencyInput(itemPriceText);
     if (!cleanName) {
-      showAlert('Nama item kosong', 'Isi nama menu terlebih dahulu.');
+      showToast('Isi nama menu terlebih dahulu.', 'error');
       return;
     }
     if (unitPrice <= 0) {
-      showAlert('Harga belum diisi', 'Masukkan harga satuan lebih dari 0.');
+      showToast('Masukkan harga satuan lebih dari 0.', 'error');
       return;
     }
 
@@ -298,7 +309,7 @@ export function BillEditorScreen({
     ) {
       setShowCharges(true);
     }
-    showAlert('Berhasil', `${parsed.items.length} item ditambahkan.`);
+    showToast(`${parsed.items.length} item berhasil ditambahkan.`, 'success');
   };
 
   const runGeminiScan = async (
@@ -365,7 +376,7 @@ export function BillEditorScreen({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      quality: 0.75,
+      quality: 0.45,
       base64: true,
       allowsEditing: false,
     });
@@ -390,7 +401,7 @@ export function BillEditorScreen({
       }
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.75,
+      quality: 0.45,
       base64: true,
       allowsEditing: false,
     });
@@ -533,10 +544,43 @@ export function BillEditorScreen({
         <View style={{ width: 30 }} />
       </View>
 
+      {/* Toast Banner */}
+      {toast && (
+        <View
+          style={[
+            styles.toastBanner,
+            toast.tone === 'error' ? styles.toastError : styles.toastSuccess,
+          ]}
+        >
+          <Ionicons
+            name={toast.tone === 'error' ? 'alert-circle' : 'checkmark-circle'}
+            size={16}
+            color={toast.tone === 'error' ? COLORS.danger : COLORS.success}
+          />
+          <Text
+            style={[
+              styles.toastText,
+              { color: toast.tone === 'error' ? COLORS.danger : COLORS.success },
+            ]}
+          >
+            {toast.text}
+          </Text>
+        </View>
+      )}
+
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: keyboardVisible
+              ? (Platform.OS === 'android' ? keyboardHeight : 20) + 32
+              : 28,
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
         {/* Judul Acara */}
@@ -950,7 +994,15 @@ export function BillEditorScreen({
         <View style={styles.section}>
           <TouchableOpacity
             style={styles.collapseHeader}
-            onPress={() => setShowCharges((v) => !v)}
+            onPress={() => {
+              const next = !showCharges;
+              setShowCharges(next);
+              if (next) {
+                setTimeout(() => {
+                  scrollViewRef.current?.scrollToEnd({ animated: true });
+                }, 120);
+              }
+            }}
           >
             <View style={{ flex: 1 }}>
               <Text style={styles.sectionLabel}>Pajak, Service, Ongkir & Diskon</Text>
@@ -1153,22 +1205,24 @@ export function BillEditorScreen({
         </View>
       </ScrollView>
 
-      {/* Bottom Bar */}
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.bottomLabel}>Total</Text>
-          <Text style={styles.bottomTotal}>{formatRupiah(summary.grandTotal)}</Text>
-          {bill.mode === 'itemized' && summary.unassignedItemsCount > 0 && (
-            <Text style={styles.bottomWarning}>
-              {summary.unassignedItemsCount} item belum dipilih pesertanya
-            </Text>
-          )}
+      {/* Bottom Bar (hidden while typing so keyboard never squeezes forms) */}
+      {!keyboardVisible && (
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.bottomLabel}>Total</Text>
+            <Text style={styles.bottomTotal}>{formatRupiah(summary.grandTotal)}</Text>
+            {bill.mode === 'itemized' && summary.unassignedItemsCount > 0 && (
+              <Text style={styles.bottomWarning}>
+                {summary.unassignedItemsCount} item belum dipilih pesertanya
+              </Text>
+            )}
+          </View>
+          <TouchableOpacity style={styles.continueBtn} onPress={handleContinue}>
+            <Text style={styles.continueBtnText}>Hitung Hasil</Text>
+            <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.continueBtn} onPress={handleContinue}>
-          <Text style={styles.continueBtnText}>Hitung Hasil</Text>
-          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
+      )}
 
       <ReceiptImportModal
         visible={importModalVisible}
@@ -1182,36 +1236,23 @@ export function BillEditorScreen({
         onRemoveImage={() => setBill((prev) => ({ ...prev, receiptImageUri: undefined }))}
       />
 
-      <Modal
+      <BottomSheetModal
         visible={photoSourceModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPhotoSourceModalVisible(false)}
+        title="Pilih Foto Struk"
+        subtitle="Foto akan otomatis dibaca oleh Gemini AI."
+        onClose={() => setPhotoSourceModalVisible(false)}
       >
-        <TouchableOpacity
-          style={styles.photoModalOverlay}
-          activeOpacity={1}
-          onPress={() => setPhotoSourceModalVisible(false)}
-        >
-          <View style={styles.photoModalSheet}>
-            <Text style={styles.photoModalTitle}>Lampirkan Foto Struk</Text>
-            <TouchableOpacity style={styles.photoOptionBtn} onPress={launchCameraReceipt}>
-              <Ionicons name="camera-outline" size={20} color={COLORS.text} />
-              <Text style={styles.photoOptionText}>Ambil Foto dari Kamera</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.photoOptionBtn} onPress={launchGalleryReceipt}>
-              <Ionicons name="images-outline" size={20} color={COLORS.text} />
-              <Text style={styles.photoOptionText}>Pilih dari Galeri</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.photoCancelBtn}
-              onPress={() => setPhotoSourceModalVisible(false)}
-            >
-              <Text style={styles.photoCancelText}>Batal</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        <View style={{ gap: 10 }}>
+          <TouchableOpacity style={styles.photoOptionBtn} onPress={launchCameraReceipt}>
+            <Ionicons name="camera-outline" size={20} color={COLORS.text} />
+            <Text style={styles.photoOptionText}>Ambil Foto dari Kamera</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.photoOptionBtn} onPress={launchGalleryReceipt}>
+            <Ionicons name="images-outline" size={20} color={COLORS.text} />
+            <Text style={styles.photoOptionText}>Pilih dari Galeri</Text>
+          </TouchableOpacity>
+        </View>
+      </BottomSheetModal>
     </KeyboardAvoidingView>
   );
 }
@@ -1929,23 +1970,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  photoModalOverlay: {
+  toastBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  toastSuccess: {
+    backgroundColor: COLORS.accentSoft,
+    borderColor: '#BBF7D0',
+  },
+  toastError: {
+    backgroundColor: COLORS.dangerSoft,
+    borderColor: '#FECACA',
+  },
+  toastText: {
     flex: 1,
-    backgroundColor: 'rgba(24, 24, 27, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  photoModalSheet: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    gap: 10,
-  },
-  photoModalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.text,
-    marginBottom: 4,
+    fontSize: 13,
+    fontWeight: '600',
   },
   photoOptionBtn: {
     flexDirection: 'row',
@@ -1962,15 +2009,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.text,
-  },
-  photoCancelBtn: {
-    alignItems: 'center',
-    paddingVertical: 12,
-    marginTop: 4,
-  },
-  photoCancelText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
   },
 });

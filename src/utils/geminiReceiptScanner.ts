@@ -21,18 +21,12 @@ interface RawGeminiJson {
   discountNominal?: unknown;
 }
 
-const GEMINI_PROMPT = `Ekstrak semua data dari foto struk / nota belanja Indonesia ini menjadi JSON valid.
-Aturan ketat:
-1. "title": nama restoran/toko jika terlihat jelas, atau string kosong "".
-2. "items": array objek {"name": string, "qty": number, "unitPrice": number}.
-   - "unitPrice" adalah HARGA SATUAN per 1 item dalam bilangan bulat Rupiah (contoh: jika "2x Kopi 50.000", maka qty=2, unitPrice=25000).
-   - JANGAN masukkan baris Subtotal, Total, Grand Total, Tunai, Cash, QRIS, Debit, atau Kembalian ke dalam "items".
-3. "taxNominal": total pajak (PB1 / PPN / Tax) dalam Rupiah bulat (0 jika tidak ada).
-4. "serviceNominal": biaya layanan / service charge dalam Rupiah bulat (0 jika tidak ada).
-5. "extraFee": ongkir, biaya aplikasi, biaya bungkus/takeaway dalam Rupiah bulat (0 jika tidak ada).
-6. "discountNominal": total diskon / promo / voucher sebagai bilangan bulat POSITIF (0 jika tidak ada).
-
-Balas HANYA dengan objek JSON sesuai skema di atas tanpa teks tambahan.`;
+const GEMINI_PROMPT = `Baca foto struk belanja Indonesia ini dan kembalikan JSON valid:
+{"title":"","items":[{"name":"","qty":1,"unitPrice":0}],"taxNominal":0,"serviceNominal":0,"extraFee":0,"discountNominal":0}
+Aturan:
+- unitPrice = harga satuan per 1 item (Rupiah bulat). Jika "2x Kopi 50.000" -> qty:2, unitPrice:25000.
+- Jangan masukkan Subtotal, Total, Grand Total, Tunai, Cash, QRIS, Kembalian ke items.
+- taxNominal = PB1/PPN/Pajak; serviceNominal = Service charge; extraFee = Ongkir/Bungkus/Aplikasi; discountNominal = total diskon/promo positif.`;
 
 function toPositiveInt(val: unknown): number {
   if (typeof val === 'number' && Number.isFinite(val)) {
@@ -102,35 +96,50 @@ async function callGeminiModel(
   model: string,
   base64: string,
   mimeType: string,
-  apiKey: string
+  apiKey: string,
+  disableThinking: boolean
 ): Promise<Response> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  return fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: GEMINI_PROMPT },
-            {
-              inline_data: {
-                mime_type: mimeType || 'image/jpeg',
-                data: base64,
-              },
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.1,
+    maxOutputTokens: 1024,
+    responseMimeType: 'application/json',
+  };
+  if (disableThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-goog-api-key': apiKey,
       },
-    }),
-  });
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: GEMINI_PROMPT },
+              {
+                inline_data: {
+                  mime_type: mimeType || 'image/jpeg',
+                  data: base64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig,
+      }),
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function scanReceiptWithGemini(
@@ -163,12 +172,23 @@ export async function scanReceiptWithGemini(
     };
   }
 
-  const candidateModels = ['gemini-flash-latest', 'gemini-2.5-flash'];
+  const attempts: Array<{ model: string; disableThinking: boolean }> = [
+    { model: 'gemini-2.5-flash-lite', disableThinking: true },
+    { model: 'gemini-flash-lite-latest', disableThinking: false },
+    { model: 'gemini-flash-latest', disableThinking: false },
+  ];
+
   let lastError = 'Gagal menghubungi Gemini API.';
 
-  for (const model of candidateModels) {
+  for (const attempt of attempts) {
     try {
-      const response = await callGeminiModel(model, base64, mimeType, apiKey.trim());
+      const response = await callGeminiModel(
+        attempt.model,
+        base64,
+        mimeType,
+        apiKey.trim(),
+        attempt.disableThinking
+      );
       const payload = (await response.json()) as {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
@@ -179,8 +199,7 @@ export async function scanReceiptWithGemini(
       if (!response.ok) {
         const apiErr = payload.error?.message || `HTTP ${response.status}`;
         lastError = apiErr;
-        // Try fallback model only on 404/model-not-found
-        if (response.status === 404) continue;
+        if (response.status === 404 || response.status === 400) continue;
         return { title: '', parsed: emptyResult, error: apiErr };
       }
 
@@ -190,11 +209,14 @@ export async function scanReceiptWithGemini(
         continue;
       }
 
-      const result = parseGeminiReceiptJson(rawText);
-      return result;
+      return parseGeminiReceiptJson(rawText);
     } catch (err) {
-      lastError =
-        err instanceof Error ? err.message : 'Gagal memproses respons Gemini.';
+      if (err instanceof Error && err.name === 'AbortError') {
+        lastError = 'Waktu koneksi habis (timeout). Cek jaringan atau foto ulang lebih ringan.';
+      } else {
+        lastError =
+          err instanceof Error ? err.message : 'Gagal memproses respons Gemini.';
+      }
     }
   }
 

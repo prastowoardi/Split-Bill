@@ -1,17 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { COLORS } from '../theme/colors';
 import { ParsedReceiptResult, parseReceiptText } from '../utils/receiptParser';
+import { BottomSheetModal } from './BottomSheetModal';
 
 const FORMAT_HINT = `2x Menu A 50.000
 Menu B 25.000
@@ -34,6 +33,13 @@ export function ReceiptImportModal({ visible, initialText = '', onClose, onImpor
     }
   }, [visible, initialText]);
 
+  const handlePaste = async () => {
+    const clip = await Clipboard.getStringAsync();
+    if (clip && clip.trim()) {
+      setText(clip.trim());
+    }
+  };
+
   const handleExtract = () => {
     const parsed = parseReceiptText(text);
     onImport(parsed);
@@ -42,89 +48,53 @@ export function ReceiptImportModal({ visible, initialText = '', onClose, onImpor
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>
-              {initialText ? 'Periksa Hasil Scan Struk' : 'Tempel Teks Struk'}
-            </Text>
-            <TouchableOpacity onPress={onClose} hitSlop={10}>
-              <Ionicons name="close" size={22} color={COLORS.textSecondary} />
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.subtitle}>
-            {initialText
-              ? 'Cek apakah nama menu & harganya sudah sejajar dan benar, rapikan jika ada yang meleset, lalu tap Ekstrak Item.'
-              : 'Salin teks nota dari GoFood, GrabFood, ShopeeFood, atau catatan, lalu tempel di sini. Item, pajak, ongkir & diskon otomatis terisi!'}
-          </Text>
+    <BottomSheetModal
+      visible={visible}
+      title={initialText ? 'Periksa Hasil Scan Struk' : 'Tempel Teks Struk'}
+      subtitle={
+        initialText
+          ? 'Cek apakah nama menu & harganya sudah sejajar, rapikan jika ada yang meleset, lalu tap Ekstrak Item.'
+          : 'Salin teks nota dari aplikasi ojol atau catatan, lalu tempel di sini.'
+      }
+      onClose={onClose}
+    >
+      <TextInput
+        style={styles.textArea}
+        multiline
+        textAlignVertical="top"
+        placeholder={FORMAT_HINT}
+        placeholderTextColor={COLORS.textMuted}
+        value={text}
+        onChangeText={setText}
+      />
 
-          <TextInput
-            style={styles.textArea}
-            multiline
-            textAlignVertical="top"
-            placeholder={FORMAT_HINT}
-            placeholderTextColor={COLORS.textMuted}
-            value={text}
-            onChangeText={setText}
-          />
-
-          <View style={styles.actionsRow}>
-            <TouchableOpacity
-              style={[styles.extractBtn, !text.trim() && styles.extractBtnDisabled]}
-              onPress={handleExtract}
-              disabled={!text.trim()}
-            >
-              <Ionicons name="checkmark" size={18} color="#FFFFFF" />
-              <Text style={styles.extractBtnText}>Ekstrak Item</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      <View style={styles.actionsRow}>
+        <TouchableOpacity style={styles.pasteBtn} onPress={handlePaste}>
+          <Ionicons name="clipboard-outline" size={16} color={COLORS.text} />
+          <Text style={styles.pasteBtnText}>Tempel</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.extractBtn, !text.trim() && styles.extractBtnDisabled]}
+          onPress={handleExtract}
+          disabled={!text.trim()}
+        >
+          <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+          <Text style={styles.extractBtnText}>Ekstrak Item</Text>
+        </TouchableOpacity>
+      </View>
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    marginTop: 6,
-    marginBottom: 12,
-    lineHeight: 19,
-  },
   textArea: {
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 12,
-    minHeight: 160,
-    maxHeight: 240,
+    minHeight: 140,
+    maxHeight: 200,
     fontSize: 14,
     color: COLORS.text,
     marginBottom: 14,
@@ -133,22 +103,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  sampleBtn: {
+  pasteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 16,
     paddingVertical: 13,
-    borderRadius: 14,
-    backgroundColor: COLORS.primarySoft,
+    borderRadius: 11,
+    backgroundColor: COLORS.bg,
     borderWidth: 1,
-    borderColor: COLORS.primaryLight,
+    borderColor: COLORS.borderStrong,
   },
-  sampleBtnText: {
+  pasteBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.primaryDark,
+    color: COLORS.text,
   },
   extractBtn: {
     flex: 1,
@@ -157,7 +127,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: 11,
     backgroundColor: COLORS.primary,
   },
   extractBtnDisabled: {

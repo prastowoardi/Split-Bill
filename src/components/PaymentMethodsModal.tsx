@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PaymentInfo } from '../types/bill';
 import { COLORS } from '../theme/colors';
 import { generateId } from '../utils/formatters';
+import { BottomSheetModal } from './BottomSheetModal';
 
 const QUICK_LABELS = ['BCA', 'Mandiri', 'BRI', 'BNI', 'SeaBank', 'GoPay', 'DANA', 'OVO', 'ShopeePay'];
 
@@ -61,156 +59,113 @@ export function PaymentMethodsModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <BottomSheetModal
+      visible={visible}
+      title="Rekening & E-Wallet Saya"
+      subtitle="Simpan nomor rekening atau e-wallet biar otomatis ikut saat kirim tagihan ke WhatsApp."
+      onClose={onClose}
+    >
+      <Text style={styles.sectionLabel}>Pilih Bank / E-Wallet</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={styles.chipRow}
       >
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>Rekening & E-Wallet Saya</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={10}>
-              <Ionicons name="close" size={22} color={COLORS.textSecondary} />
+        {QUICK_LABELS.map((item) => {
+          const active = label.toLowerCase() === item.toLowerCase();
+          return (
+            <TouchableOpacity
+              key={item}
+              onPress={() => setLabel(item)}
+              style={[styles.quickChip, active && styles.quickChipActive]}
+            >
+              <Text style={[styles.quickChipText, active && styles.quickChipTextActive]}>
+                {item}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      <View style={styles.formCard}>
+        <TextInput
+          style={styles.input}
+          placeholder="Nama Bank / E-Wallet (misal: BCA)"
+          placeholderTextColor={COLORS.textMuted}
+          value={label}
+          onChangeText={setLabel}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder="Nomor Rekening / No. HP E-Wallet"
+          placeholderTextColor={COLORS.textMuted}
+          keyboardType="number-pad"
+          value={accountNumber}
+          onChangeText={setAccountNumber}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder="Atas Nama (opsional)"
+          placeholderTextColor={COLORS.textMuted}
+          value={accountName}
+          onChangeText={setAccountName}
+        />
+        <TouchableOpacity
+          style={[styles.addBtn, !accountNumber.trim() && styles.addBtnDisabled]}
+          onPress={handleAdd}
+          disabled={!accountNumber.trim()}
+        >
+          <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+          <Text style={styles.addBtnText}>Simpan Rekening</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={[styles.sectionLabel, { marginTop: 16 }]}>
+        Tersimpan ({methods.length})
+      </Text>
+      {methods.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>Belum ada rekening tersimpan.</Text>
+        </View>
+      ) : (
+        methods.map((method) => (
+          <View key={method.id} style={styles.savedRow}>
+            <TouchableOpacity
+              style={styles.savedInfo}
+              onPress={() => {
+                if (onSelectMethod) {
+                  onSelectMethod(method);
+                  onClose();
+                }
+              }}
+              disabled={!onSelectMethod}
+            >
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{method.label}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.accNumber}>{method.accountNumber}</Text>
+                {!!method.accountName && (
+                  <Text style={styles.accName}>a.n {method.accountName}</Text>
+                )}
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleDelete(method.id)}
+              style={styles.deleteBtn}
+              hitSlop={10}
+            >
+              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
             </TouchableOpacity>
           </View>
-          <Text style={styles.subtitle}>
-            Simpan nomor rekening atau e-wallet biar otomatis ikut saat kirim tagihan ke WhatsApp.
-          </Text>
-
-          <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
-            <Text style={styles.sectionLabel}>Pilih Bank / E-Wallet</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {QUICK_LABELS.map((item) => {
-                const active = label.toLowerCase() === item.toLowerCase();
-                return (
-                  <TouchableOpacity
-                    key={item}
-                    onPress={() => setLabel(item)}
-                    style={[styles.quickChip, active && styles.quickChipActive]}
-                  >
-                    <Text style={[styles.quickChipText, active && styles.quickChipTextActive]}>
-                      {item}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            <View style={styles.formCard}>
-              <TextInput
-                style={styles.input}
-                placeholder="Nama Bank / E-Wallet (misal: BCA)"
-                placeholderTextColor={COLORS.textMuted}
-                value={label}
-                onChangeText={setLabel}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Nomor Rekening / No. HP E-Wallet"
-                placeholderTextColor={COLORS.textMuted}
-                keyboardType="number-pad"
-                value={accountNumber}
-                onChangeText={setAccountNumber}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Atas Nama (opsional)"
-                placeholderTextColor={COLORS.textMuted}
-                value={accountName}
-                onChangeText={setAccountName}
-              />
-              <TouchableOpacity
-                style={[styles.addBtn, !accountNumber.trim() && styles.addBtnDisabled]}
-                onPress={handleAdd}
-                disabled={!accountNumber.trim()}
-              >
-                <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.addBtnText}>Simpan Rekening</Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={[styles.sectionLabel, { marginTop: 16 }]}>
-              Tersimpan ({methods.length})
-            </Text>
-            {methods.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>Belum ada rekening tersimpan.</Text>
-              </View>
-            ) : (
-              methods.map((method) => (
-                <View key={method.id} style={styles.savedRow}>
-                  <TouchableOpacity
-                    style={styles.savedInfo}
-                    onPress={() => {
-                      if (onSelectMethod) {
-                        onSelectMethod(method);
-                        onClose();
-                      }
-                    }}
-                    disabled={!onSelectMethod}
-                  >
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{method.label}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.accNumber}>{method.accountNumber}</Text>
-                      {!!method.accountName && (
-                        <Text style={styles.accName}>a.n {method.accountName}</Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => handleDelete(method.id)}
-                    style={styles.deleteBtn}
-                    hitSlop={10}
-                  >
-                    <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
-                  </TouchableOpacity>
-                </View>
-              ))
-            )}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        ))
+      )}
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '85%',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-    marginBottom: 14,
-  },
-  scroll: {
-    marginBottom: 8,
-  },
   sectionLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -226,13 +181,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: COLORS.surfaceAlt,
+    backgroundColor: COLORS.bg,
     marginRight: 8,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   quickChipActive: {
-    backgroundColor: COLORS.primarySoft,
+    backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
   },
   quickChipText: {
@@ -241,11 +196,11 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   quickChipTextActive: {
-    color: COLORS.primaryDark,
+    color: '#FFFFFF',
   },
   formCard: {
     backgroundColor: COLORS.bg,
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 12,
     gap: 10,
     borderWidth: 1,
@@ -255,7 +210,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 12,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
@@ -263,7 +218,7 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     backgroundColor: COLORS.primary,
-    borderRadius: 12,
+    borderRadius: 10,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -279,10 +234,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyBox: {
-    padding: 20,
+    padding: 18,
     alignItems: 'center',
     backgroundColor: COLORS.bg,
-    borderRadius: 14,
+    borderRadius: 12,
   },
   emptyText: {
     fontSize: 13,
@@ -292,7 +247,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.bg,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 8,
     borderWidth: 1,
@@ -305,15 +260,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   badge: {
-    backgroundColor: COLORS.primaryLight,
+    backgroundColor: COLORS.surfaceAlt,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   badgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.primaryDark,
+    color: COLORS.text,
   },
   accNumber: {
     fontSize: 14,
