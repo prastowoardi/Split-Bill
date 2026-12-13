@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +12,7 @@ import { BillRecord, PaymentInfo, SplitMode } from '../types/bill';
 import { COLORS } from '../theme/colors';
 import { calculateSplit } from '../utils/splitCalculator';
 import { formatDateShort, formatRupiah } from '../utils/formatters';
+import { showConfirm } from '../utils/platformAlert';
 
 interface Props {
   bills: BillRecord[];
@@ -40,13 +40,12 @@ export function HomeScreen({
   const insets = useSafeAreaInsets();
 
   const confirmDelete = (bill: BillRecord) => {
-    Alert.alert(
+    showConfirm(
       'Hapus catatan ini?',
       `"${bill.title || 'Tanpa judul'}" akan dihapus dari perangkat.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        { text: 'Hapus', style: 'destructive', onPress: () => onDeleteBill(bill.id) },
-      ]
+      'Hapus',
+      () => onDeleteBill(bill.id),
+      true
     );
   };
 

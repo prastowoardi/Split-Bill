@@ -12,7 +12,7 @@ Dibangun dengan **Expo (React Native)** dan **TypeScript** sehingga mendukung **
   - **Per Item Struk:** Pilih siapa saja yang memesan tiap menu (mendukung item yang dibagi beramai-ramai).
   - **Bagi Rata Cepat:** Masukkan total tagihan dan jumlah peserta untuk hasil instan.
 - **Perhitungan Pajak, Service & Diskon Adil:** Mendukung PB1/PPN, service charge, ongkir, dan diskon (persen atau nominal) dengan pembagian **proporsional** atau **rata**, serta pembulatan presisi tanpa selisih.
-- **Tempel Teks Struk & Lampirkan Foto:** Salin teks nota untuk mengekstrak item, qty, pajak, ongkir, dan diskon secara otomatis, atau lampirkan foto struk sebagai referensi saat input.
+- **Scan Foto Struk Offline (OCR) & Tempel Nota:** Foto struk otomatis dibaca secara on-device (Google ML Kit / Apple Vision di build native Android & iOS) atau salin teks nota untuk mengekstrak item, qty, pajak, ongkir, dan diskon.
 - **Pelacak Status Pembayaran:** Tandai peserta yang sudah **Lunas** atau **Belum** lengkap dengan progres dana terkumpul.
 - **Rekening & E-Wallet Tersimpan:** Simpan nomor rekening bank atau e-wallet agar otomatis disertakan saat mengirim rincian ke WhatsApp.
 - **100% Lokal & Tanpa Login:** Seluruh data disimpan secara lokal di perangkat pengguna (`AsyncStorage`).

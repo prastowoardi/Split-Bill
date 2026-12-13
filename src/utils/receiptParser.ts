@@ -18,9 +18,11 @@ const IGNORE_KEYWORDS = [
   'total belanja',
   'total tagihan',
   'total item',
+  'total qty',
   'tunai',
   'cash',
   'kembalian',
+  'kembali',
   'change',
   'qris',
   'debit',
@@ -34,11 +36,18 @@ const IGNORE_KEYWORDS = [
   'kasir',
   'terima kasih',
   'thank you',
+  'no nota',
+  'order id',
+  'meja',
+  'table',
 ];
 
-function extractTrailingPrice(line: string): { textWithoutPrice: string; amount: number; isNegative: boolean } | null {
-  // Matches formats like: "Rp 35.000", "-15.000", "35,000", "35000", "35rb", "35k"
-  const match = line.match(/(?:(-)\s*)?(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*(rb|ribu|k))?\s*$/i);
+function extractTrailingPrice(
+  line: string
+): { textWithoutPrice: string; amount: number; isNegative: boolean } | null {
+  const match = line.match(
+    /(?:(-)\s*)?(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*(rb|ribu|k))?\s*$/i
+  );
   if (!match) return null;
 
   const isNegative = Boolean(match[1]);
@@ -51,12 +60,33 @@ function extractTrailingPrice(line: string): { textWithoutPrice: string; amount:
     amount *= 1000;
   }
 
-  const textWithoutPrice = line.slice(0, match.index).replace(/[-–:]+$/, '').trim();
+  // Filter out tiny trailing numbers like "1" or "2" unless suffixed with rb/k or formatted with separator
+  if (amount < 100 && !suffix && !/[.,]/.test(match[2])) {
+    return null;
+  }
+
+  const textWithoutPrice = line
+    .slice(0, match.index)
+    .replace(/[-–:]+$/, '')
+    .trim();
   return { textWithoutPrice, amount, isNegative };
 }
 
+function isPurePriceLine(line: string): boolean {
+  return /^(?:-\s*)?(?:rp\.?\s*)?(?:\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*(?:rb|ribu|k))?\s*$/i.test(
+    line.trim()
+  );
+}
+
+function isNoiseLine(line: string): boolean {
+  if (/^[-=*_.]+$/.test(line)) return true;
+  if (/\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(line)) return true;
+  if (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/.test(line)) return true;
+  if (/^(telp|hp|wa|jl\.|jalan|npwp|ig:|@)/i.test(line)) return true;
+  return false;
+}
+
 function extractQtyAndName(rawName: string): { qty: number; name: string } {
-  // Leading qty: "2x Nasi Goreng" or "2 x Nasi Goreng" or "2 Nasi Goreng"
   const leading = rawName.match(/^(\d{1,2})\s*[x×*]?\s+(.+)$/i);
   if (leading) {
     const qty = parseInt(leading[1], 10);
@@ -65,8 +95,9 @@ function extractQtyAndName(rawName: string): { qty: number; name: string } {
     }
   }
 
-  // Trailing qty: "Nasi Goreng x2" or "Nasi Goreng (2x)"
-  const trailing = rawName.match(/^(.+?)\s*(?:\(?[x×*]\s*(\d{1,2})\)?|\(?(\d{1,2})\s*[x×*]\)?)$/i);
+  const trailing = rawName.match(
+    /^(.+?)\s*(?:\(?[x×*]\s*(\d{1,2})\)?|\(?(\d{1,2})\s*[x×*]\)?)$/i
+  );
   if (trailing) {
     const qty = parseInt(trailing[2] || trailing[3], 10);
     if (qty >= 1 && qty <= 99) {
@@ -77,11 +108,95 @@ function extractQtyAndName(rawName: string): { qty: number; name: string } {
   return { qty: 1, name: rawName.trim() };
 }
 
+/**
+ * Normalizes raw lines where an item name on one line is followed by a pure price on the next line.
+ */
+function pairSplitLines(lines: string[]): string[] {
+  const normalized: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const current = lines[i];
+    const next = i + 1 < lines.length ? lines[i + 1] : null;
+
+    if (
+      !isPurePriceLine(current) &&
+      !extractTrailingPrice(current) &&
+      next &&
+      isPurePriceLine(next)
+    ) {
+      normalized.push(`${current} ${next}`);
+      i += 2;
+      continue;
+    }
+
+    normalized.push(current);
+    i += 1;
+  }
+  return normalized;
+}
+
+/**
+ * Converts ML Kit / Vision OCR text blocks into clean combined receipt lines,
+ * including pairing two-column blocks (labels block + prices block).
+ */
+export function buildReceiptTextFromOcrBlocks(blocks: string[]): string {
+  const blockLinesList = blocks
+    .map((b) =>
+      b
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !isNoiseLine(l))
+    )
+    .filter((lines) => lines.length > 0);
+
+  const outputLines: string[] = [];
+  let i = 0;
+
+  while (i < blockLinesList.length) {
+    const currentLines = blockLinesList[i];
+    const nextLines = i + 1 < blockLinesList.length ? blockLinesList[i + 1] : null;
+
+    const currentAllLabels =
+      currentLines.length >= 2 &&
+      currentLines.every((l) => !isPurePriceLine(l) && !extractTrailingPrice(l));
+    const nextAllPrices =
+      nextLines !== null &&
+      nextLines.length === currentLines.length &&
+      nextLines.every((l) => isPurePriceLine(l));
+
+    if (currentAllLabels && nextAllPrices && nextLines) {
+      for (let j = 0; j < currentLines.length; j++) {
+        outputLines.push(`${currentLines[j]} ${nextLines[j]}`);
+      }
+      i += 2;
+      continue;
+    }
+
+    outputLines.push(...currentLines);
+    i += 1;
+  }
+
+  return pairSplitLines(outputLines).join('\n');
+}
+
+export function parseOcrBlocks(blocks: string[]): {
+  rawText: string;
+  parsed: ParsedReceiptResult;
+} {
+  const rawText = buildReceiptTextFromOcrBlocks(blocks);
+  return {
+    rawText,
+    parsed: parseReceiptText(rawText),
+  };
+}
+
 export function parseReceiptText(rawText: string): ParsedReceiptResult {
-  const lines = rawText
+  const rawLines = rawText
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length >= 3);
+    .filter((line) => line.length >= 2);
+
+  const lines = pairSplitLines(rawLines);
 
   const items: BillItem[] = [];
   let taxNominal = 0;
@@ -91,10 +206,7 @@ export function parseReceiptText(rawText: string): ParsedReceiptResult {
   let ignoredLines = 0;
 
   for (const line of lines) {
-    const lower = line.toLowerCase();
-
-    // Skip date/phone/time lines or pure separator lines
-    if (/^[-=*_.]+$/.test(line) || /\d{2}[:/]\d{2}/.test(line)) {
+    if (isNoiseLine(line)) {
       ignoredLines += 1;
       continue;
     }
@@ -125,13 +237,22 @@ export function parseReceiptText(rawText: string): ParsedReceiptResult {
       continue;
     }
 
-    if (/\b(ongkir|pengiriman|delivery|biaya kirim|aplikasi|platform|bungkus|takeaway|parkir)\b/.test(labelLower)) {
+    if (
+      /\b(ongkir|pengiriman|delivery|biaya kirim|aplikasi|platform|bungkus|takeaway|parkir)\b/.test(
+        labelLower
+      )
+    ) {
       extraFee += extracted.amount;
       continue;
     }
 
     if (
-      IGNORE_KEYWORDS.some((kw) => labelLower === kw || labelLower.startsWith(`${kw} `) || labelLower.includes(`total`))
+      IGNORE_KEYWORDS.some(
+        (kw) =>
+          labelLower === kw ||
+          labelLower.startsWith(`${kw} `) ||
+          labelLower.includes('total')
+      )
     ) {
       ignoredLines += 1;
       continue;

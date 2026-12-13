@@ -8,7 +8,7 @@ const {
   buildWhatsAppShareText,
   calculateSplit,
 } = require('../../../.test-dist/utils/splitCalculator.js');
-const { parseReceiptText } = require('../../../.test-dist/utils/receiptParser.js');
+const { parseReceiptText, parseOcrBlocks } = require('../../../.test-dist/utils/receiptParser.js');
 const { createDefaultCharges } = require('../../../.test-dist/utils/formatters.js');
 
 function makeBaseBill(overrides = {}) {
@@ -146,4 +146,21 @@ test('buildWhatsAppShareText includes payment info and per-person breakdown', ()
   assert.match(text, /Rp 90\.000/);
   assert.match(text, /BCA: \*1234567890\* a\.n Budi/);
   assert.match(text, /Aku.*Rp 30\.000\* ✅ Lunas/);
+});
+
+test('parseOcrBlocks pairs split lines and two-column receipt OCR blocks', () => {
+  const blocks = [
+    '2x Kopi Susu\nRoti Bakar\nPB1 10%',
+    '44.000\n22.000\n6.600',
+    'Diskon Promo\n-10.000',
+  ];
+  const { parsed } = parseOcrBlocks(blocks);
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].name, 'Kopi Susu');
+  assert.equal(parsed.items[0].qty, 2);
+  assert.equal(parsed.items[0].unitPrice, 22000);
+  assert.equal(parsed.items[1].name, 'Roti Bakar');
+  assert.equal(parsed.items[1].unitPrice, 22000);
+  assert.equal(parsed.taxNominal, 6600);
+  assert.equal(parsed.discountNominal, 10000);
 });

@@ -6,10 +6,11 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
+  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -36,6 +37,8 @@ import { calculateSplit } from '../utils/splitCalculator';
 import { ParsedReceiptResult } from '../utils/receiptParser';
 import { ReceiptImportModal } from '../components/ReceiptImportModal';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
+import { showAlert, showConfirm } from '../utils/platformAlert';
+import { isReceiptOcrSupported, scanReceiptImage } from '../utils/receiptOcr';
 
 interface Props {
   initialBill: BillRecord;
@@ -77,7 +80,10 @@ export function BillEditorScreen({
   );
 
   const [importModalVisible, setImportModalVisible] = useState(false);
+  const [importInitialText, setImportInitialText] = useState('');
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
+  const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
+  const [scanningOcr, setScanningOcr] = useState(false);
 
   const summary = useMemo(() => calculateSplit(bill), [bill]);
 
@@ -97,7 +103,7 @@ export function BillEditorScreen({
       (p) => p.name.toLowerCase() === clean.toLowerCase()
     );
     if (exists) {
-      Alert.alert('Sudah ada', `"${clean}" sudah ada di daftar peserta.`);
+      showAlert('Sudah ada', `"${clean}" sudah ada di daftar peserta.`);
       return;
     }
     hapticTap();
@@ -142,11 +148,11 @@ export function BillEditorScreen({
     const cleanName = itemName.trim();
     const unitPrice = parseCurrencyInput(itemPriceText);
     if (!cleanName) {
-      Alert.alert('Nama item kosong', 'Isi nama menu terlebih dahulu.');
+      showAlert('Nama item kosong', 'Isi nama menu terlebih dahulu.');
       return;
     }
     if (unitPrice <= 0) {
-      Alert.alert('Harga belum diisi', 'Masukkan harga satuan lebih dari 0.');
+      showAlert('Harga belum diisi', 'Masukkan harga satuan lebih dari 0.');
       return;
     }
 
@@ -178,7 +184,7 @@ export function BillEditorScreen({
     const cleanName = editItemName.trim();
     const unitPrice = parseCurrencyInput(editItemPriceText);
     if (!cleanName || unitPrice <= 0) {
-      Alert.alert('Data belum lengkap', 'Nama item dan harga harus diisi.');
+      showAlert('Data belum lengkap', 'Nama item dan harga harus diisi.');
       return;
     }
     hapticTap();
@@ -217,7 +223,7 @@ export function BillEditorScreen({
 
   const toggleAllParticipantsForItem = (itemId: string) => {
     if (bill.participants.length === 0) {
-      Alert.alert('Belum ada peserta', 'Tambahkan minimal 1 peserta di atas terlebih dahulu.');
+      showAlert('Belum ada peserta', 'Tambahkan minimal 1 peserta di atas terlebih dahulu.');
       return;
     }
     hapticTap();
@@ -247,7 +253,7 @@ export function BillEditorScreen({
 
   const handleImportReceipt = (parsed: ParsedReceiptResult) => {
     if (parsed.items.length === 0 && parsed.taxNominal === 0 && parsed.discountNominal === 0) {
-      Alert.alert(
+      showAlert(
         'Belum terbaca',
         'Pastikan tiap baris berisi nama item dan harga di akhir baris.'
       );
@@ -285,47 +291,95 @@ export function BillEditorScreen({
     ) {
       setShowCharges(true);
     }
-    Alert.alert('Berhasil', `${parsed.items.length} item ditambahkan.`);
+    showAlert('Berhasil', `${parsed.items.length} item ditambahkan.`);
+  };
+
+  const runOcrOnUri = async (uri: string, notifyUnsupported = false) => {
+    if (!isReceiptOcrSupported()) {
+      if (notifyUnsupported) {
+        showAlert(
+          'Scan Otomatis Belum Tersedia di Mode Ini',
+          'OCR offline berjalan di build aplikasi Android/iOS (APK/Play Store). Di Web atau Expo Go, foto tetap tampil sebagai referensi atau gunakan Tempel Nota.'
+        );
+      }
+      return;
+    }
+
+    setScanningOcr(true);
+    try {
+      const res = await scanReceiptImage(uri);
+      if (res.error) {
+        showAlert('Gagal membaca struk', res.error);
+        return;
+      }
+
+      const hasParsedData =
+        res.parsed.items.length > 0 ||
+        res.parsed.taxNominal > 0 ||
+        res.parsed.serviceNominal > 0 ||
+        res.parsed.extraFee > 0 ||
+        res.parsed.discountNominal > 0;
+
+      if (res.parsed.items.length > 0) {
+        handleImportReceipt(res.parsed);
+      } else if (hasParsedData || res.rawText.trim().length > 0) {
+        setImportInitialText(res.rawText);
+        setImportModalVisible(true);
+      } else {
+        showAlert(
+          'Teks tidak terbaca',
+          'Coba foto struk lebih jelas dan tegak lurus, atau input item manual.'
+        );
+      }
+    } finally {
+      setScanningOcr(false);
+    }
+  };
+
+  const launchCameraReceipt = async () => {
+    setPhotoSourceModalVisible(false);
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      showAlert('Izin diperlukan', 'Aktifkan izin kamera untuk memotret struk.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      quality: 0.8,
+      allowsEditing: false,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const uri = result.assets[0].uri;
+      setBill((prev) => ({ ...prev, receiptImageUri: uri }));
+      await runOcrOnUri(uri, false);
+    }
+  };
+
+  const launchGalleryReceipt = async () => {
+    setPhotoSourceModalVisible(false);
+    if (Platform.OS !== 'web') {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showAlert('Izin diperlukan', 'Aktifkan izin galeri untuk memilih foto struk.');
+        return;
+      }
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      quality: 0.8,
+      allowsEditing: false,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const uri = result.assets[0].uri;
+      setBill((prev) => ({ ...prev, receiptImageUri: uri }));
+      await runOcrOnUri(uri, false);
+    }
   };
 
   const pickReceiptImage = () => {
-    Alert.alert('Lampirkan Foto Struk', 'Pilih sumber foto:', [
-      {
-        text: 'Kamera',
-        onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) {
-            Alert.alert('Izin diperlukan', 'Aktifkan izin kamera untuk memotret struk.');
-            return;
-          }
-          const result = await ImagePicker.launchCameraAsync({
-            quality: 0.7,
-            allowsEditing: false,
-          });
-          if (!result.canceled && result.assets[0]) {
-            setBill((prev) => ({ ...prev, receiptImageUri: result.assets[0].uri }));
-          }
-        },
-      },
-      {
-        text: 'Galeri',
-        onPress: async () => {
-          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!perm.granted) {
-            Alert.alert('Izin diperlukan', 'Aktifkan izin galeri untuk memilih foto struk.');
-            return;
-          }
-          const result = await ImagePicker.launchImageLibraryAsync({
-            quality: 0.7,
-            allowsEditing: false,
-          });
-          if (!result.canceled && result.assets[0]) {
-            setBill((prev) => ({ ...prev, receiptImageUri: result.assets[0].uri }));
-          }
-        },
-      },
-      { text: 'Batal', style: 'cancel' },
-    ]);
+    if (Platform.OS === 'web') {
+      launchGalleryReceipt();
+      return;
+    }
+    setPhotoSourceModalVisible(true);
   };
 
   const updateChargeField = <K extends keyof BillRecord['charges']>(
@@ -370,25 +424,23 @@ export function BillEditorScreen({
 
   const handleContinue = () => {
     if (bill.participants.length === 0) {
-      Alert.alert('Peserta kosong', 'Tambahkan minimal 1 peserta patungan.');
+      showAlert('Peserta kosong', 'Tambahkan minimal 1 peserta patungan.');
       return;
     }
     if (bill.mode === 'equal' && bill.equalTotalAmount <= 0) {
-      Alert.alert('Total kosong', 'Masukkan total tagihan lebih dari Rp 0.');
+      showAlert('Total kosong', 'Masukkan total tagihan lebih dari Rp 0.');
       return;
     }
     if (bill.mode === 'itemized' && bill.items.length === 0) {
-      Alert.alert('Item kosong', 'Tambahkan minimal 1 item menu.');
+      showAlert('Item kosong', 'Tambahkan minimal 1 item menu.');
       return;
     }
     if (bill.mode === 'itemized' && summary.unassignedItemsCount > 0) {
-      Alert.alert(
+      showConfirm(
         'Item belum dipilih orangnya',
         `Masih ada ${summary.unassignedItemsCount} item tanpa peserta. Tetap lanjut?`,
-        [
-          { text: 'Lengkapi dulu', style: 'cancel' },
-          { text: 'Lanjut', onPress: () => onSaveAndContinue(bill) },
-        ]
+        'Lanjut',
+        () => onSaveAndContinue(bill)
       );
       return;
     }
@@ -606,7 +658,10 @@ export function BillEditorScreen({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.toolLink}
-                  onPress={() => setImportModalVisible(true)}
+                  onPress={() => {
+                    setImportInitialText('');
+                    setImportModalVisible(true);
+                  }}
                 >
                   <Ionicons name="document-text-outline" size={15} color={COLORS.text} />
                   <Text style={styles.toolLinkText}>Tempel Nota</Text>
@@ -614,18 +669,34 @@ export function BillEditorScreen({
               </View>
             </View>
 
+            {scanningOcr && (
+              <View style={styles.ocrLoadingBar}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.ocrLoadingText}>Membaca teks dari foto struk...</Text>
+              </View>
+            )}
+
             {bill.receiptImageUri && (
-              <TouchableOpacity
-                style={styles.receiptThumbBar}
-                onPress={() => setPreviewModalVisible(true)}
-              >
-                <Image source={{ uri: bill.receiptImageUri }} style={styles.receiptThumb} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.receiptThumbTitle}>Foto struk terlampir</Text>
-                  <Text style={styles.receiptThumbSub}>Tap untuk perbesar</Text>
-                </View>
-                <Ionicons name="expand-outline" size={17} color={COLORS.textSecondary} />
-              </TouchableOpacity>
+              <View style={styles.receiptThumbBar}>
+                <TouchableOpacity
+                  style={styles.receiptThumbMain}
+                  onPress={() => setPreviewModalVisible(true)}
+                >
+                  <Image source={{ uri: bill.receiptImageUri }} style={styles.receiptThumb} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.receiptThumbTitle}>Foto struk terlampir</Text>
+                    <Text style={styles.receiptThumbSub}>Tap foto untuk perbesar</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.rescanBtn}
+                  onPress={() => runOcrOnUri(bill.receiptImageUri!, true)}
+                  disabled={scanningOcr}
+                >
+                  <Ionicons name="scan-outline" size={14} color="#FFFFFF" />
+                  <Text style={styles.rescanBtnText}>Scan</Text>
+                </TouchableOpacity>
+              </View>
             )}
 
             {/* Add Item Form */}
@@ -1067,6 +1138,7 @@ export function BillEditorScreen({
 
       <ReceiptImportModal
         visible={importModalVisible}
+        initialText={importInitialText}
         onClose={() => setImportModalVisible(false)}
         onImport={handleImportReceipt}
       />
@@ -1076,6 +1148,37 @@ export function BillEditorScreen({
         onClose={() => setPreviewModalVisible(false)}
         onRemoveImage={() => setBill((prev) => ({ ...prev, receiptImageUri: undefined }))}
       />
+
+      <Modal
+        visible={photoSourceModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoSourceModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.photoModalOverlay}
+          activeOpacity={1}
+          onPress={() => setPhotoSourceModalVisible(false)}
+        >
+          <View style={styles.photoModalSheet}>
+            <Text style={styles.photoModalTitle}>Lampirkan Foto Struk</Text>
+            <TouchableOpacity style={styles.photoOptionBtn} onPress={launchCameraReceipt}>
+              <Ionicons name="camera-outline" size={20} color={COLORS.text} />
+              <Text style={styles.photoOptionText}>Ambil Foto dari Kamera</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.photoOptionBtn} onPress={launchGalleryReceipt}>
+              <Ionicons name="images-outline" size={20} color={COLORS.text} />
+              <Text style={styles.photoOptionText}>Pilih dari Galeri</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.photoCancelBtn}
+              onPress={() => setPhotoSourceModalVisible(false)}
+            >
+              <Text style={styles.photoCancelText}>Batal</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -1367,6 +1470,41 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
+  },
+  receiptThumbMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  ocrLoadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  ocrLoadingText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  rescanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  rescanBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   receiptThumb: {
     width: 38,
@@ -1757,5 +1895,49 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  photoModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(24, 24, 27, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  photoModalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    gap: 10,
+  },
+  photoModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 4,
+  },
+  photoOptionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  photoOptionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  photoCancelBtn: {
+    alignItems: 'center',
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  photoCancelText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
   },
 });

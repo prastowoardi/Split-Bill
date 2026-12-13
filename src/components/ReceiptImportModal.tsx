@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -13,21 +13,26 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
 import { ParsedReceiptResult, parseReceiptText } from '../utils/receiptParser';
 
-const SAMPLE_RECEIPT = `2x Ramen Shoyu 96.000
-1x Chicken Katsu Curry 54.000
-Es Ocha x3 36.000
-PB1 10% 18.600
-Service 5% 9.300
-Diskon Promo -15.000`;
+const FORMAT_HINT = `2x Menu A 50.000
+Menu B 25.000
+PB1 10% 7.500
+Diskon -10.000`;
 
 interface Props {
   visible: boolean;
+  initialText?: string;
   onClose: () => void;
   onImport: (result: ParsedReceiptResult) => void;
 }
 
-export function ReceiptImportModal({ visible, onClose, onImport }: Props) {
-  const [text, setText] = useState('');
+export function ReceiptImportModal({ visible, initialText = '', onClose, onImport }: Props) {
+  const [text, setText] = useState(initialText);
+
+  useEffect(() => {
+    if (visible) {
+      setText(initialText);
+    }
+  }, [visible, initialText]);
 
   const handleExtract = () => {
     const parsed = parseReceiptText(text);
@@ -57,7 +62,7 @@ export function ReceiptImportModal({ visible, onClose, onImport }: Props) {
             style={styles.textArea}
             multiline
             textAlignVertical="top"
-            placeholder={SAMPLE_RECEIPT}
+            placeholder={FORMAT_HINT}
             placeholderTextColor={COLORS.textMuted}
             value={text}
             onChangeText={setText}

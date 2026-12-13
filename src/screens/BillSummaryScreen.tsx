@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Share,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -19,6 +18,7 @@ import {
   calculateSplit,
 } from '../utils/splitCalculator';
 import { formatDateShort, formatRupiah, getInitials } from '../utils/formatters';
+import { showAlert } from '../utils/platformAlert';
 
 interface Props {
   bill: BillRecord;
@@ -105,7 +105,7 @@ export function BillSummaryScreen({
     }" bagian kamu ${formatRupiah(totalDue)} ya.${payLine}`;
     await Clipboard.setStringAsync(msg);
     Haptics.selectionAsync().catch(() => {});
-    Alert.alert('Tersalin', `Tagihan ${name} disalin ke clipboard.`);
+    showAlert('Tersalin', `Tagihan ${name} disalin ke clipboard.`);
   };
 
   const handleShare = async () => {
@@ -115,7 +115,7 @@ export function BillSummaryScreen({
         title: bill.title || 'Rincian Patungan',
       });
     } catch {
-      Alert.alert('Gagal membagikan', 'Salin teks terlebih dahulu.');
+      showAlert('Gagal membagikan', 'Salin teks terlebih dahulu.');
     }
   };
 
