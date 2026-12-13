@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -40,9 +39,15 @@ import { BottomSheetModal } from '../components/BottomSheetModal';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { showAlert, showConfirm } from '../utils/platformAlert';
 import { scanReceiptWithGemini } from '../utils/geminiReceiptScanner';
+import {
+  pickReceiptFromCamera,
+  pickReceiptFromGallery,
+  PickedReceiptImage,
+} from '../utils/receiptPicker';
 
 interface Props {
   initialBill: BillRecord;
+  initialReceiptAsset?: PickedReceiptImage;
   savedFriends: string[];
   geminiApiKey: string;
   onOpenGeminiKey: () => void;
@@ -52,6 +57,7 @@ interface Props {
 
 export function BillEditorScreen({
   initialBill,
+  initialReceiptAsset,
   savedFriends,
   geminiApiKey,
   onOpenGeminiKey,
@@ -94,7 +100,12 @@ export function BillEditorScreen({
   const [receiptBase64Data, setReceiptBase64Data] = useState<{
     base64: string;
     mimeType: string;
-  } | null>(null);
+  } | null>(
+    initialReceiptAsset?.base64
+      ? { base64: initialReceiptAsset.base64, mimeType: initialReceiptAsset.mimeType }
+      : null
+  );
+  const initialScanTriggeredRef = useRef(false);
 
   const summary = useMemo(() => calculateSplit(bill), [bill]);
 
@@ -370,51 +381,33 @@ export function BillEditorScreen({
 
   const launchCameraReceipt = async () => {
     setPhotoSourceModalVisible(false);
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      showAlert('Izin diperlukan', 'Aktifkan izin kamera untuk memotret struk.');
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.45,
-      base64: true,
-      allowsEditing: false,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      const mimeType = asset.mimeType || 'image/jpeg';
-      setBill((prev) => ({ ...prev, receiptImageUri: asset.uri }));
-      if (asset.base64) {
-        setReceiptBase64Data({ base64: asset.base64, mimeType });
-        await runGeminiScan(asset.base64, mimeType, true);
-      }
+    const picked = await pickReceiptFromCamera();
+    if (!picked) return;
+    setBill((prev) => ({ ...prev, receiptImageUri: picked.uri }));
+    if (picked.base64) {
+      setReceiptBase64Data({ base64: picked.base64, mimeType: picked.mimeType });
+      await runGeminiScan(picked.base64, picked.mimeType, true);
     }
   };
 
   const launchGalleryReceipt = async () => {
     setPhotoSourceModalVisible(false);
-    if (Platform.OS !== 'web') {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        showAlert('Izin diperlukan', 'Aktifkan izin galeri untuk memilih foto struk.');
-        return;
-      }
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.45,
-      base64: true,
-      allowsEditing: false,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      const mimeType = asset.mimeType || 'image/jpeg';
-      setBill((prev) => ({ ...prev, receiptImageUri: asset.uri }));
-      if (asset.base64) {
-        setReceiptBase64Data({ base64: asset.base64, mimeType });
-        await runGeminiScan(asset.base64, mimeType, true);
-      }
+    const picked = await pickReceiptFromGallery();
+    if (!picked) return;
+    setBill((prev) => ({ ...prev, receiptImageUri: picked.uri }));
+    if (picked.base64) {
+      setReceiptBase64Data({ base64: picked.base64, mimeType: picked.mimeType });
+      await runGeminiScan(picked.base64, picked.mimeType, true);
     }
   };
+
+  useEffect(() => {
+    if (initialScanTriggeredRef.current) return;
+    if (initialReceiptAsset?.base64) {
+      initialScanTriggeredRef.current = true;
+      runGeminiScan(initialReceiptAsset.base64, initialReceiptAsset.mimeType, true);
+    }
+  }, [initialReceiptAsset]);
 
   const pickReceiptImage = () => {
     if (Platform.OS === 'web') {

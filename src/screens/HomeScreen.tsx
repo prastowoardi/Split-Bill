@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   FlatList,
   StyleSheet,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +15,12 @@ import { calculateSplit } from '../utils/splitCalculator';
 import { formatDateShort, formatRupiah } from '../utils/formatters';
 import { showConfirm } from '../utils/platformAlert';
 import { OtaStatusInfo } from '../utils/otaUpdates';
+import {
+  pickReceiptFromCamera,
+  pickReceiptFromGallery,
+  PickedReceiptImage,
+} from '../utils/receiptPicker';
+import { BottomSheetModal } from '../components/BottomSheetModal';
 
 interface Props {
   bills: BillRecord[];
@@ -25,6 +32,7 @@ interface Props {
   onCheckOtaUpdate: () => void;
   onApplyOtaUpdate?: () => void;
   onCreateBill: (mode: SplitMode) => void;
+  onStartFromReceipt: (picked: PickedReceiptImage) => void;
   onOpenBill: (bill: BillRecord) => void;
   onEditBill: (bill: BillRecord) => void;
   onDeleteBill: (id: string) => void;
@@ -43,6 +51,7 @@ export function HomeScreen({
   onCheckOtaUpdate,
   onApplyOtaUpdate,
   onCreateBill,
+  onStartFromReceipt,
   onOpenBill,
   onEditBill,
   onDeleteBill,
@@ -51,6 +60,28 @@ export function HomeScreen({
   hasGeminiKey,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [photoModalVisible, setPhotoModalVisible] = useState(false);
+
+  const handleOpenReceiptPicker = async () => {
+    if (Platform.OS === 'web') {
+      const picked = await pickReceiptFromGallery();
+      if (picked) onStartFromReceipt(picked);
+      return;
+    }
+    setPhotoModalVisible(true);
+  };
+
+  const handlePickCamera = async () => {
+    setPhotoModalVisible(false);
+    const picked = await pickReceiptFromCamera();
+    if (picked) onStartFromReceipt(picked);
+  };
+
+  const handlePickGallery = async () => {
+    setPhotoModalVisible(false);
+    const picked = await pickReceiptFromGallery();
+    if (picked) onStartFromReceipt(picked);
+  };
 
   const confirmDelete = (bill: BillRecord) => {
     showConfirm(
@@ -97,15 +128,32 @@ export function HomeScreen({
         </TouchableOpacity>
       )}
 
-      {/* Compact Action Strip */}
+      {/* Primary Receipt Scan CTA + Manual Modes */}
+      <TouchableOpacity
+        style={styles.scanCtaBtn}
+        activeOpacity={0.86}
+        onPress={handleOpenReceiptPicker}
+      >
+        <View style={styles.scanIconWrap}>
+          <Ionicons name="camera-outline" size={20} color={COLORS.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.scanCtaTitle}>Scan Foto Struk</Text>
+          <Text style={styles.scanCtaSub}>
+            Ambil dari kamera atau galeri, otomatis isi item
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.7)" />
+      </TouchableOpacity>
+
       <View style={styles.actionsRow}>
         <TouchableOpacity
-          style={styles.primaryActionBtn}
+          style={styles.secondaryActionBtn}
           activeOpacity={0.86}
           onPress={() => onCreateBill('itemized')}
         >
-          <Ionicons name="receipt-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.primaryActionText}>Bagi Per Item</Text>
+          <Ionicons name="receipt-outline" size={17} color={COLORS.text} />
+          <Text style={styles.secondaryActionText}>Bagi Per Item</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -113,7 +161,7 @@ export function HomeScreen({
           activeOpacity={0.86}
           onPress={() => onCreateBill('equal')}
         >
-          <Ionicons name="calculator-outline" size={18} color={COLORS.text} />
+          <Ionicons name="calculator-outline" size={17} color={COLORS.text} />
           <Text style={styles.secondaryActionText}>Bagi Rata</Text>
         </TouchableOpacity>
       </View>
@@ -253,6 +301,24 @@ export function HomeScreen({
         ]}
         showsVerticalScrollIndicator={false}
       />
+
+      <BottomSheetModal
+        visible={photoModalVisible}
+        title="Ambil Foto Struk"
+        subtitle="Pilih foto dari kamera atau galeri untuk langsung dibaca otomatis."
+        onClose={() => setPhotoModalVisible(false)}
+      >
+        <View style={{ gap: 10 }}>
+          <TouchableOpacity style={styles.photoOptionBtn} onPress={handlePickCamera}>
+            <Ionicons name="camera-outline" size={20} color={COLORS.text} />
+            <Text style={styles.photoOptionText}>Ambil Foto dari Kamera</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.photoOptionBtn} onPress={handlePickGallery}>
+            <Ionicons name="images-outline" size={20} color={COLORS.text} />
+            <Text style={styles.photoOptionText}>Pilih dari Galeri</Text>
+          </TouchableOpacity>
+        </View>
+      </BottomSheetModal>
     </View>
   );
 }
@@ -322,25 +388,54 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.text,
   },
+  scanCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 14,
+    marginBottom: 10,
+  },
+  scanIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scanCtaTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  scanCtaSub: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 12,
+    marginTop: 1,
+  },
   actionsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 24,
+    marginBottom: 22,
   },
-  primaryActionBtn: {
-    flex: 1.3,
+  photoOptionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 14,
+    gap: 12,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
-  primaryActionText: {
-    color: '#FFFFFF',
+  photoOptionText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
+    color: COLORS.text,
   },
   secondaryActionBtn: {
     flex: 1,

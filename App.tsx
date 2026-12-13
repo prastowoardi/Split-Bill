@@ -23,6 +23,7 @@ import { BillSummaryScreen } from './src/screens/BillSummaryScreen';
 import { PaymentMethodsModal } from './src/components/PaymentMethodsModal';
 import { GeminiKeyModal } from './src/components/GeminiKeyModal';
 import { COLORS } from './src/theme/colors';
+import { PickedReceiptImage } from './src/utils/receiptPicker';
 import {
   applyOtaUpdate,
   checkAndFetchOtaUpdate,
@@ -31,7 +32,7 @@ import {
 
 type ScreenRoute =
   | { name: 'home' }
-  | { name: 'editor'; bill: BillRecord }
+  | { name: 'editor'; bill: BillRecord; initialReceiptAsset?: PickedReceiptImage }
   | { name: 'summary'; billId: string };
 
 export default function App() {
@@ -126,6 +127,24 @@ export default function App() {
     setRoute({ name: 'editor', bill: newBill });
   };
 
+  const handleStartFromReceipt = (picked: PickedReceiptImage) => {
+    const now = new Date().toISOString();
+    const newBill: BillRecord = {
+      id: generateId('bill'),
+      title: '',
+      dateISO: now,
+      mode: 'itemized',
+      equalTotalAmount: 0,
+      participants: [],
+      items: [],
+      charges: createDefaultCharges(),
+      receiptImageUri: picked.uri,
+      paymentInfo: paymentMethods[0],
+      updatedAt: now,
+    };
+    setRoute({ name: 'editor', bill: newBill, initialReceiptAsset: picked });
+  };
+
   const handleSaveAndContinue = async (billToSave: BillRecord) => {
     const nextBills = await saveBill(billToSave);
     setBills(nextBills);
@@ -168,6 +187,7 @@ export default function App() {
       ) : route.name === 'editor' ? (
         <BillEditorScreen
           initialBill={route.bill}
+          initialReceiptAsset={route.initialReceiptAsset}
           savedFriends={savedFriends}
           geminiApiKey={geminiApiKey}
           onOpenGeminiKey={() => setGeminiModalVisible(true)}
@@ -194,6 +214,7 @@ export default function App() {
           onCheckOtaUpdate={() => runOtaCheck(true)}
           onApplyOtaUpdate={applyOtaUpdate}
           onCreateBill={handleCreateBill}
+          onStartFromReceipt={handleStartFromReceipt}
           onOpenBill={(b) => setRoute({ name: 'summary', billId: b.id })}
           onEditBill={(b) => setRoute({ name: 'editor', bill: b })}
           onDeleteBill={handleDeleteBill}

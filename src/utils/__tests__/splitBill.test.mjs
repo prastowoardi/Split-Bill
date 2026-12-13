@@ -143,7 +143,7 @@ test('buildWhatsAppShareText includes payment info and per-person breakdown', ()
   });
   const summary = calculateSplit(bill);
   const text = buildWhatsAppShareText(bill, summary);
-  assert.match(text, /PATUNGAN: Makan Malam/);
+  assert.match(text, /Order: Makan Malam/);
   assert.match(text, /Rp 90\.000/);
   assert.match(text, /BCA: \*1234567890\* a\.n Budi/);
   assert.match(text, /Aku.*Rp 30\.000\* ✅ Lunas/);
