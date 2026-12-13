@@ -19,6 +19,8 @@ const IGNORE_KEYWORDS = [
   'total tagihan',
   'total item',
   'total qty',
+  'total harga',
+  'total',
   'tunai',
   'cash',
   'kembalian',
@@ -40,12 +42,41 @@ const IGNORE_KEYWORDS = [
   'order id',
   'meja',
   'table',
+  'dpp',
+  'uang diterima',
 ];
+
+const COLUMN_HEADERS = new Set([
+  'item',
+  'items',
+  'menu',
+  'nama',
+  'nama menu',
+  'deskripsi',
+  'qty',
+  'jml',
+  'jumlah',
+  'harga',
+  'price',
+  'subtotal',
+  'total',
+]);
+
+/**
+ * Fixes common OCR misreads in price tokens (e.g. "35.00O", "35 000", "Rp35.000,-").
+ */
+function normalizeOcrPriceFragment(text: string): string {
+  return text
+    .replace(/,-/g, '')
+    .replace(/(?<=\d)[Oo](?=\d|[.,\s]|$)/g, '0')
+    .replace(/(?<=\d{1,3})\s+(?=\d{3}(?:\b|[^\d]))/g, '.');
+}
 
 function extractTrailingPrice(
   line: string
 ): { textWithoutPrice: string; amount: number; isNegative: boolean } | null {
-  const match = line.match(
+  const normalized = normalizeOcrPriceFragment(line);
+  const match = normalized.match(
     /(?:(-)\s*)?(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*(rb|ribu|k))?\s*$/i
   );
   if (!match) return null;
@@ -60,29 +91,48 @@ function extractTrailingPrice(
     amount *= 1000;
   }
 
-  // Filter out tiny trailing numbers like "1" or "2" unless suffixed with rb/k or formatted with separator
   if (amount < 100 && !suffix && !/[.,]/.test(match[2])) {
     return null;
   }
 
-  const textWithoutPrice = line
+  let textWithoutPrice = normalized
     .slice(0, match.index)
-    .replace(/[-–:]+$/, '')
+    .replace(/[-–:=@]+$/, '')
     .trim();
+
+  // Handle "Menu Name 2 x 15.000" before trailing line total "30.000"
+  const inlineUnitPattern = textWithoutPrice.match(
+    /^(.+?)\s+(\d{1,2})\s*[x×*@]\s*(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+)$/i
+  );
+  if (inlineUnitPattern) {
+    textWithoutPrice = `${inlineUnitPattern[2]}x ${inlineUnitPattern[1].trim()}`;
+  }
+
   return { textWithoutPrice, amount, isNegative };
 }
 
 function isPurePriceLine(line: string): boolean {
+  const normalized = normalizeOcrPriceFragment(line.trim());
   return /^(?:-\s*)?(?:rp\.?\s*)?(?:\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*(?:rb|ribu|k))?\s*$/i.test(
-    line.trim()
+    normalized
+  );
+}
+
+function isQtyMultiplyPriceLine(line: string): boolean {
+  const normalized = normalizeOcrPriceFragment(line.trim());
+  return /^\d{1,2}\s*[x×*@]\s*(?:rp\.?\s*)?(?:\d{1,3}(?:[.,]\d{3})+|\d+)$/i.test(
+    normalized
   );
 }
 
 function isNoiseLine(line: string): boolean {
-  if (/^[-=*_.]+$/.test(line)) return true;
-  if (/\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(line)) return true;
-  if (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/.test(line)) return true;
-  if (/^(telp|hp|wa|jl\.|jalan|npwp|ig:|@)/i.test(line)) return true;
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  if (/^[-=*_.]+$/.test(trimmed)) return true;
+  if (COLUMN_HEADERS.has(trimmed.toLowerCase())) return true;
+  if (/\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(trimmed)) return true;
+  if (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/.test(trimmed)) return true;
+  if (/^(telp|hp|wa|jl\.|jalan|npwp|ig:|@|no\.|struk)/i.test(trimmed)) return true;
   return false;
 }
 
@@ -109,7 +159,7 @@ function extractQtyAndName(rawName: string): { qty: number; name: string } {
 }
 
 /**
- * Normalizes raw lines where an item name on one line is followed by a pure price on the next line.
+ * Pairs lines where an item name is followed by "2 x 15.000" or a pure price on the next line.
  */
 function pairSplitLines(lines: string[]): string[] {
   const normalized: string[] = [];
@@ -117,6 +167,20 @@ function pairSplitLines(lines: string[]): string[] {
   while (i < lines.length) {
     const current = lines[i];
     const next = i + 1 < lines.length ? lines[i + 1] : null;
+    const third = i + 2 < lines.length ? lines[i + 2] : null;
+
+    if (
+      !isPurePriceLine(current) &&
+      !extractTrailingPrice(current) &&
+      next &&
+      isQtyMultiplyPriceLine(next) &&
+      third &&
+      isPurePriceLine(third)
+    ) {
+      normalized.push(`${current} ${next} ${third}`);
+      i += 3;
+      continue;
+    }
 
     if (
       !isPurePriceLine(current) &&

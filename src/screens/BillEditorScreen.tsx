@@ -313,16 +313,7 @@ export function BillEditorScreen({
         return;
       }
 
-      const hasParsedData =
-        res.parsed.items.length > 0 ||
-        res.parsed.taxNominal > 0 ||
-        res.parsed.serviceNominal > 0 ||
-        res.parsed.extraFee > 0 ||
-        res.parsed.discountNominal > 0;
-
-      if (res.parsed.items.length > 0) {
-        handleImportReceipt(res.parsed);
-      } else if (hasParsedData || res.rawText.trim().length > 0) {
+      if (res.rawText.trim().length > 0) {
         setImportInitialText(res.rawText);
         setImportModalVisible(true);
       } else {

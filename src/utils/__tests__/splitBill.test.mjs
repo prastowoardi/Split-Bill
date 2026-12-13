@@ -164,3 +164,18 @@ test('parseOcrBlocks pairs split lines and two-column receipt OCR blocks', () =>
   assert.equal(parsed.taxNominal, 6600);
   assert.equal(parsed.discountNominal, 10000);
 });
+
+test('parseReceiptText handles OCR O-as-zero, spaced thousands, and qty x unitPrice before total', () => {
+  const raw = `
+    Nasi Goreng Spesial 2 x 25.000 50 00O
+    Es Teh Manis 8.000,-
+    Total 58.000
+  `;
+  const parsed = parseReceiptText(raw);
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].name, 'Nasi Goreng Spesial');
+  assert.equal(parsed.items[0].qty, 2);
+  assert.equal(parsed.items[0].unitPrice, 25000);
+  assert.equal(parsed.items[1].name, 'Es Teh Manis');
+  assert.equal(parsed.items[1].unitPrice, 8000);
+});

@@ -38,6 +38,10 @@ export async function scanReceiptImage(uri: string): Promise<ReceiptOcrResult> {
       parsed,
     };
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Gagal membaca teks struk';
+    const friendlyMsg = /optional module|waiting for the text/i.test(rawMsg)
+      ? 'Komponen OCR sedang disiapkan oleh Google Play Services. Pastikan internet aktif sebentar lalu tekan Scan lagi.'
+      : rawMsg;
     return {
       supported: true,
       rawText: '',
@@ -49,7 +53,7 @@ export async function scanReceiptImage(uri: string): Promise<ReceiptOcrResult> {
         discountNominal: 0,
         ignoredLines: 0,
       },
-      error: err instanceof Error ? err.message : 'Gagal membaca teks struk',
+      error: friendlyMsg,
     };
   }
 }

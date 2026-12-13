@@ -49,13 +49,17 @@ export function ReceiptImportModal({ visible, initialText = '', onClose, onImpor
       >
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>Tempel Teks Struk</Text>
+            <Text style={styles.title}>
+              {initialText ? 'Periksa Hasil Scan Struk' : 'Tempel Teks Struk'}
+            </Text>
             <TouchableOpacity onPress={onClose} hitSlop={10}>
               <Ionicons name="close" size={22} color={COLORS.textSecondary} />
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
-            Salin teks nota dari GoFood, GrabFood, ShopeeFood, atau catatan, lalu tempel di sini. Item, pajak, ongkir & diskon otomatis terisi!
+            {initialText
+              ? 'Cek apakah nama menu & harganya sudah sejajar dan benar, rapikan jika ada yang meleset, lalu tap Ekstrak Item.'
+              : 'Salin teks nota dari GoFood, GrabFood, ShopeeFood, atau catatan, lalu tempel di sini. Item, pajak, ongkir & diskon otomatis terisi!'}
           </Text>
 
           <TextInput
