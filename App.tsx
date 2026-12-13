@@ -20,7 +20,11 @@ import { BillEditorScreen } from './src/screens/BillEditorScreen';
 import { BillSummaryScreen } from './src/screens/BillSummaryScreen';
 import { PaymentMethodsModal } from './src/components/PaymentMethodsModal';
 import { COLORS } from './src/theme/colors';
-import { applyOtaUpdate, checkAndFetchOtaUpdate } from './src/utils/otaUpdates';
+import {
+  applyOtaUpdate,
+  checkAndFetchOtaUpdate,
+  getOtaStatusInfo,
+} from './src/utils/otaUpdates';
 
 type ScreenRoute =
   | { name: 'home' }
@@ -35,6 +39,35 @@ export default function App() {
   const [route, setRoute] = useState<ScreenRoute>({ name: 'home' });
   const [paymentsModalVisible, setPaymentsModalVisible] = useState(false);
   const [otaUpdateReady, setOtaUpdateReady] = useState(false);
+  const [otaStatusMsg, setOtaStatusMsg] = useState<string | null>(null);
+  const [checkingOta, setCheckingOta] = useState(false);
+
+  const otaInfo = getOtaStatusInfo();
+
+  const runOtaCheck = async (manual = false) => {
+    if (manual) {
+      setCheckingOta(true);
+      setOtaStatusMsg('Memeriksa pembaruan...');
+    }
+    const res = await checkAndFetchOtaUpdate();
+    if (manual) setCheckingOta(false);
+
+    if (res.updateReady) {
+      setOtaUpdateReady(true);
+      setOtaStatusMsg('Pembaruan siap diterapkan');
+      return;
+    }
+
+    if (manual) {
+      if (!res.supported) {
+        setOtaStatusMsg('OTA belum aktif di build ini');
+      } else if (res.error) {
+        setOtaStatusMsg(`Gagal cek: ${res.error}`);
+      } else {
+        setOtaStatusMsg('Aplikasi sudah versi terbaru');
+      }
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -49,11 +82,7 @@ export default function App() {
       setLoading(false);
     })();
 
-    checkAndFetchOtaUpdate().then((res) => {
-      if (res.updateReady) {
-        setOtaUpdateReady(true);
-      }
-    });
+    runOtaCheck(false);
   }, []);
 
   // Android hardware back button handling
@@ -145,6 +174,10 @@ export default function App() {
           bills={bills}
           paymentMethods={paymentMethods}
           otaUpdateReady={otaUpdateReady}
+          otaInfo={otaInfo}
+          otaStatusMsg={otaStatusMsg}
+          checkingOta={checkingOta}
+          onCheckOtaUpdate={() => runOtaCheck(true)}
           onApplyOtaUpdate={applyOtaUpdate}
           onCreateBill={handleCreateBill}
           onOpenBill={(b) => setRoute({ name: 'summary', billId: b.id })}

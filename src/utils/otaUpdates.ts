@@ -1,10 +1,31 @@
 import { Platform } from 'react-native';
 import * as Updates from 'expo-updates';
+import appConfig from '../../app.json';
 
 export interface OtaCheckResult {
   supported: boolean;
   updateReady: boolean;
   error?: string;
+}
+
+export interface OtaStatusInfo {
+  appVersion: string;
+  isOtaEnabled: boolean;
+  channel: string | null;
+  updateIdShort: string | null;
+  isEmbedded: boolean;
+}
+
+export function getOtaStatusInfo(): OtaStatusInfo {
+  const appVersion = appConfig.expo?.version ?? '1.0.0';
+  const isOtaEnabled = Platform.OS !== 'web' && !__DEV__ && Boolean(Updates.isEnabled);
+  return {
+    appVersion,
+    isOtaEnabled,
+    channel: Updates.channel ?? null,
+    updateIdShort: Updates.updateId ? Updates.updateId.slice(0, 8) : null,
+    isEmbedded: Boolean(Updates.isEmbeddedLaunch),
+  };
 }
 
 export async function checkAndFetchOtaUpdate(): Promise<OtaCheckResult> {

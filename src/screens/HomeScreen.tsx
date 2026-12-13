@@ -13,11 +13,16 @@ import { COLORS } from '../theme/colors';
 import { calculateSplit } from '../utils/splitCalculator';
 import { formatDateShort, formatRupiah } from '../utils/formatters';
 import { showConfirm } from '../utils/platformAlert';
+import { OtaStatusInfo } from '../utils/otaUpdates';
 
 interface Props {
   bills: BillRecord[];
   paymentMethods: PaymentInfo[];
   otaUpdateReady?: boolean;
+  otaInfo: OtaStatusInfo;
+  otaStatusMsg?: string | null;
+  checkingOta?: boolean;
+  onCheckOtaUpdate: () => void;
   onApplyOtaUpdate?: () => void;
   onCreateBill: (mode: SplitMode) => void;
   onOpenBill: (bill: BillRecord) => void;
@@ -30,6 +35,10 @@ export function HomeScreen({
   bills,
   paymentMethods,
   otaUpdateReady,
+  otaInfo,
+  otaStatusMsg,
+  checkingOta,
+  onCheckOtaUpdate,
   onApplyOtaUpdate,
   onCreateBill,
   onOpenBill,
@@ -191,6 +200,30 @@ export function HomeScreen({
     );
   };
 
+  const renderFooter = () => (
+    <View style={styles.footerBox}>
+      <View style={styles.footerTop}>
+        <Text style={styles.versionText}>
+          Patungin v{otaInfo.appVersion}
+          {otaInfo.updateIdShort ? ` · OTA ${otaInfo.updateIdShort}` : ''}
+          {otaInfo.channel ? ` (${otaInfo.channel})` : ''}
+        </Text>
+        <TouchableOpacity
+          onPress={onCheckOtaUpdate}
+          disabled={checkingOta}
+          hitSlop={8}
+        >
+          <Text style={styles.checkUpdateText}>
+            {checkingOta ? 'Mengecek...' : 'Cek pembaruan'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+      {!!otaStatusMsg && (
+        <Text style={styles.otaStatusText}>{otaStatusMsg}</Text>
+      )}
+    </View>
+  );
+
   return (
     <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
       <FlatList
@@ -198,6 +231,7 @@ export function HomeScreen({
         keyExtractor={(item) => item.id}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}
+        ListFooterComponent={renderFooter}
         renderItem={renderBillItem}
         contentContainerStyle={[
           styles.listContent,
@@ -423,5 +457,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  footerBox: {
+    marginTop: 22,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  footerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  versionText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  checkUpdateText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  otaStatusText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 4,
   },
 });
