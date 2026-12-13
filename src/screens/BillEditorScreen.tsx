@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -65,8 +66,10 @@ export function BillEditorScreen({
   onSaveAndContinue,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { keyboardHeight, keyboardVisible } = useKeyboardHeight();
+  const [rootHeight, setRootHeight] = useState(0);
   const [bill, setBill] = useState<BillRecord>(initialBill);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [friendNameInput, setFriendNameInput] = useState('');
@@ -506,10 +509,21 @@ export function BillEditorScreen({
       ? Math.round(summary.grandTotal / bill.participants.length)
       : 0;
 
+  const osResizedRoot =
+    Platform.OS === 'android' &&
+    keyboardVisible &&
+    rootHeight > 0 &&
+    windowHeight - rootHeight > 80;
+  const androidExtraKeyboardPad =
+    Platform.OS === 'android' && keyboardVisible && !osResizedRoot
+      ? keyboardHeight
+      : 0;
+
   return (
     <KeyboardAvoidingView
-      style={styles.root}
+      style={[styles.root, { paddingBottom: androidExtraKeyboardPad }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onLayout={(e) => setRootHeight(e.nativeEvent.layout.height)}
     >
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -564,14 +578,7 @@ export function BillEditorScreen({
       <ScrollView
         ref={scrollViewRef}
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingBottom: keyboardVisible
-              ? (Platform.OS === 'android' ? keyboardHeight : 20) + 32
-              : 28,
-          },
-        ]}
+        contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}

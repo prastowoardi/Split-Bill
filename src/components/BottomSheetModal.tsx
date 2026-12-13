@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Pressable,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,11 +31,27 @@ export function BottomSheetModal({
   children,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { keyboardHeight } = useKeyboardHeight();
+  const { height: windowHeight } = useWindowDimensions();
+  const { keyboardHeight, keyboardVisible } = useKeyboardHeight();
+  const [overlayHeight, setOverlayHeight] = useState(0);
+
+  // Detect whether Android already resized the Modal window for the keyboard
+  const osResizedWindow =
+    Platform.OS === 'android' &&
+    keyboardVisible &&
+    overlayHeight > 0 &&
+    windowHeight - overlayHeight > 80;
+
   const bottomOffset =
-    keyboardHeight > 0
+    keyboardVisible && !osResizedWindow
       ? keyboardHeight + (Platform.OS === 'android' ? 8 : 0)
       : 0;
+
+  const effectiveContainerHeight = overlayHeight > 0 ? overlayHeight : windowHeight;
+  const maxSheetHeight = Math.max(
+    240,
+    effectiveContainerHeight - bottomOffset - Math.max(insets.top, 16) - 12
+  );
 
   return (
     <Modal
@@ -44,14 +61,20 @@ export function BottomSheetModal({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      <View
+        style={styles.overlay}
+        onLayout={(e) => setOverlayHeight(e.nativeEvent.layout.height)}
+      >
         <Pressable style={styles.backdrop} onPress={onClose} />
         <View
           style={[
             styles.sheet,
             {
+              maxHeight: maxSheetHeight,
               marginBottom: bottomOffset,
-              paddingBottom: Math.max(insets.bottom, 16),
+              paddingBottom: keyboardVisible
+                ? 12
+                : Math.max(insets.bottom, 16),
             },
           ]}
         >
@@ -96,7 +119,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingTop: 10,
-    maxHeight: '86%',
   },
   handle: {
     width: 38,
