@@ -38,11 +38,13 @@ import { ParsedReceiptResult } from '../utils/receiptParser';
 import { ReceiptImportModal } from '../components/ReceiptImportModal';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
 import { showAlert, showConfirm } from '../utils/platformAlert';
-import { isReceiptOcrSupported, scanReceiptImage } from '../utils/receiptOcr';
+import { scanReceiptWithGemini } from '../utils/geminiReceiptScanner';
 
 interface Props {
   initialBill: BillRecord;
   savedFriends: string[];
+  geminiApiKey: string;
+  onOpenGeminiKey: () => void;
   onBack: () => void;
   onSaveAndContinue: (bill: BillRecord) => void;
 }
@@ -50,6 +52,8 @@ interface Props {
 export function BillEditorScreen({
   initialBill,
   savedFriends,
+  geminiApiKey,
+  onOpenGeminiKey,
   onBack,
   onSaveAndContinue,
 }: Props) {
@@ -80,10 +84,13 @@ export function BillEditorScreen({
   );
 
   const [importModalVisible, setImportModalVisible] = useState(false);
-  const [importInitialText, setImportInitialText] = useState('');
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
   const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
   const [scanningOcr, setScanningOcr] = useState(false);
+  const [receiptBase64Data, setReceiptBase64Data] = useState<{
+    base64: string;
+    mimeType: string;
+  } | null>(null);
 
   const summary = useMemo(() => calculateSplit(bill), [bill]);
 
@@ -294,32 +301,55 @@ export function BillEditorScreen({
     showAlert('Berhasil', `${parsed.items.length} item ditambahkan.`);
   };
 
-  const runOcrOnUri = async (uri: string, notifyUnsupported = false) => {
-    if (!isReceiptOcrSupported()) {
-      if (notifyUnsupported) {
-        showAlert(
-          'Scan Otomatis Belum Tersedia di Mode Ini',
-          'OCR offline berjalan di build aplikasi Android/iOS (APK/Play Store). Di Web atau Expo Go, foto tetap tampil sebagai referensi atau gunakan Tempel Nota.'
+  const runGeminiScan = async (
+    base64: string | null | undefined,
+    mimeType: string,
+    notifyMissingKey = true
+  ) => {
+    if (!geminiApiKey.trim()) {
+      if (notifyMissingKey) {
+        showConfirm(
+          'Gemini API Key Belum Diisi',
+          'Isi Gemini API Key gratis dari Google AI Studio untuk scan foto struk otomatis.',
+          'Atur AI Key',
+          onOpenGeminiKey
         );
       }
       return;
     }
 
+    if (!base64) {
+      showAlert(
+        'Pilih Ulang Foto',
+        'Tekan Foto Struk untuk memilih atau memotret ulang gambar agar bisa dipindai Gemini.'
+      );
+      return;
+    }
+
     setScanningOcr(true);
     try {
-      const res = await scanReceiptImage(uri);
+      const res = await scanReceiptWithGemini(base64, mimeType, geminiApiKey);
       if (res.error) {
-        showAlert('Gagal membaca struk', res.error);
+        showAlert('Gagal scan Gemini', res.error);
         return;
       }
 
-      if (res.rawText.trim().length > 0) {
-        setImportInitialText(res.rawText);
-        setImportModalVisible(true);
+      if (res.title) {
+        setBill((prev) => (prev.title.trim() ? prev : { ...prev, title: res.title }));
+      }
+
+      if (
+        res.parsed.items.length > 0 ||
+        res.parsed.taxNominal > 0 ||
+        res.parsed.serviceNominal > 0 ||
+        res.parsed.extraFee > 0 ||
+        res.parsed.discountNominal > 0
+      ) {
+        handleImportReceipt(res.parsed);
       } else {
         showAlert(
-          'Teks tidak terbaca',
-          'Coba foto struk lebih jelas dan tegak lurus, atau input item manual.'
+          'Struk tidak terbaca',
+          'Gemini tidak menemukan daftar item pada foto tersebut. Coba foto lebih jelas.'
         );
       }
     } finally {
@@ -335,13 +365,18 @@ export function BillEditorScreen({
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      quality: 0.8,
+      quality: 0.75,
+      base64: true,
       allowsEditing: false,
     });
     if (!result.canceled && result.assets[0]) {
-      const uri = result.assets[0].uri;
-      setBill((prev) => ({ ...prev, receiptImageUri: uri }));
-      await runOcrOnUri(uri, false);
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType || 'image/jpeg';
+      setBill((prev) => ({ ...prev, receiptImageUri: asset.uri }));
+      if (asset.base64) {
+        setReceiptBase64Data({ base64: asset.base64, mimeType });
+        await runGeminiScan(asset.base64, mimeType, true);
+      }
     }
   };
 
@@ -355,13 +390,18 @@ export function BillEditorScreen({
       }
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.8,
+      quality: 0.75,
+      base64: true,
       allowsEditing: false,
     });
     if (!result.canceled && result.assets[0]) {
-      const uri = result.assets[0].uri;
-      setBill((prev) => ({ ...prev, receiptImageUri: uri }));
-      await runOcrOnUri(uri, false);
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType || 'image/jpeg';
+      setBill((prev) => ({ ...prev, receiptImageUri: asset.uri }));
+      if (asset.base64) {
+        setReceiptBase64Data({ base64: asset.base64, mimeType });
+        await runGeminiScan(asset.base64, mimeType, true);
+      }
     }
   };
 
@@ -649,10 +689,7 @@ export function BillEditorScreen({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.toolLink}
-                  onPress={() => {
-                    setImportInitialText('');
-                    setImportModalVisible(true);
-                  }}
+                  onPress={() => setImportModalVisible(true)}
                 >
                   <Ionicons name="document-text-outline" size={15} color={COLORS.text} />
                   <Text style={styles.toolLinkText}>Tempel Nota</Text>
@@ -663,7 +700,7 @@ export function BillEditorScreen({
             {scanningOcr && (
               <View style={styles.ocrLoadingBar}>
                 <ActivityIndicator size="small" color={COLORS.primary} />
-                <Text style={styles.ocrLoadingText}>Membaca teks dari foto struk...</Text>
+                <Text style={styles.ocrLoadingText}>Membaca struk dengan Gemini AI...</Text>
               </View>
             )}
 
@@ -681,11 +718,17 @@ export function BillEditorScreen({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.rescanBtn}
-                  onPress={() => runOcrOnUri(bill.receiptImageUri!, true)}
+                  onPress={() =>
+                    runGeminiScan(
+                      receiptBase64Data?.base64,
+                      receiptBase64Data?.mimeType || 'image/jpeg',
+                      true
+                    )
+                  }
                   disabled={scanningOcr}
                 >
-                  <Ionicons name="scan-outline" size={14} color="#FFFFFF" />
-                  <Text style={styles.rescanBtnText}>Scan</Text>
+                  <Ionicons name="sparkles-outline" size={14} color="#FFFFFF" />
+                  <Text style={styles.rescanBtnText}>Scan AI</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1129,7 +1172,6 @@ export function BillEditorScreen({
 
       <ReceiptImportModal
         visible={importModalVisible}
-        initialText={importInitialText}
         onClose={() => setImportModalVisible(false)}
         onImport={handleImportReceipt}
       />

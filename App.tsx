@@ -6,9 +6,11 @@ import { BillRecord, PaymentInfo, SplitMode } from './src/types/bill';
 import {
   deleteBill,
   loadBills,
+  loadGeminiApiKey,
   loadPaymentMethods,
   loadSavedFriends,
   saveBill,
+  saveGeminiApiKey,
   savePaymentMethods,
 } from './src/storage/billStorage';
 import {
@@ -19,6 +21,7 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { BillEditorScreen } from './src/screens/BillEditorScreen';
 import { BillSummaryScreen } from './src/screens/BillSummaryScreen';
 import { PaymentMethodsModal } from './src/components/PaymentMethodsModal';
+import { GeminiKeyModal } from './src/components/GeminiKeyModal';
 import { COLORS } from './src/theme/colors';
 import {
   applyOtaUpdate,
@@ -38,6 +41,8 @@ export default function App() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentInfo[]>([]);
   const [route, setRoute] = useState<ScreenRoute>({ name: 'home' });
   const [paymentsModalVisible, setPaymentsModalVisible] = useState(false);
+  const [geminiModalVisible, setGeminiModalVisible] = useState(false);
+  const [geminiApiKey, setGeminiApiKey] = useState('');
   const [otaUpdateReady, setOtaUpdateReady] = useState(false);
   const [otaStatusMsg, setOtaStatusMsg] = useState<string | null>(null);
   const [checkingOta, setCheckingOta] = useState(false);
@@ -71,14 +76,16 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [loadedBills, loadedFriends, loadedPayments] = await Promise.all([
+      const [loadedBills, loadedFriends, loadedPayments, loadedGeminiKey] = await Promise.all([
         loadBills(),
         loadSavedFriends(),
         loadPaymentMethods(),
+        loadGeminiApiKey(),
       ]);
       setBills(loadedBills);
       setSavedFriends(loadedFriends);
       setPaymentMethods(loadedPayments);
+      setGeminiApiKey(loadedGeminiKey);
       setLoading(false);
     })();
 
@@ -141,6 +148,11 @@ export default function App() {
     setPaymentMethods(saved);
   };
 
+  const handleSaveGeminiKey = async (key: string) => {
+    const saved = await saveGeminiApiKey(key);
+    setGeminiApiKey(saved);
+  };
+
   const activeSummaryBill =
     route.name === 'summary'
       ? bills.find((b) => b.id === route.billId)
@@ -157,6 +169,8 @@ export default function App() {
         <BillEditorScreen
           initialBill={route.bill}
           savedFriends={savedFriends}
+          geminiApiKey={geminiApiKey}
+          onOpenGeminiKey={() => setGeminiModalVisible(true)}
           onBack={() => setRoute({ name: 'home' })}
           onSaveAndContinue={handleSaveAndContinue}
         />
@@ -184,8 +198,17 @@ export default function App() {
           onEditBill={(b) => setRoute({ name: 'editor', bill: b })}
           onDeleteBill={handleDeleteBill}
           onOpenPayments={() => setPaymentsModalVisible(true)}
+          onOpenGeminiKey={() => setGeminiModalVisible(true)}
+          hasGeminiKey={Boolean(geminiApiKey)}
         />
       )}
+
+      <GeminiKeyModal
+        visible={geminiModalVisible}
+        currentKey={geminiApiKey}
+        onClose={() => setGeminiModalVisible(false)}
+        onSaveKey={handleSaveGeminiKey}
+      />
 
       <PaymentMethodsModal
         visible={paymentsModalVisible}

@@ -29,6 +29,8 @@ interface Props {
   onEditBill: (bill: BillRecord) => void;
   onDeleteBill: (id: string) => void;
   onOpenPayments: () => void;
+  onOpenGeminiKey: () => void;
+  hasGeminiKey: boolean;
 }
 
 export function HomeScreen({
@@ -45,6 +47,8 @@ export function HomeScreen({
   onEditBill,
   onDeleteBill,
   onOpenPayments,
+  onOpenGeminiKey,
+  hasGeminiKey,
 }: Props) {
   const insets = useSafeAreaInsets();
 
@@ -65,12 +69,22 @@ export function HomeScreen({
           <Text style={styles.brand}>Patungin</Text>
           <Text style={styles.subtitle}>Catat & bagi tagihan</Text>
         </View>
-        <TouchableOpacity style={styles.accountBtn} onPress={onOpenPayments}>
-          <Ionicons name="wallet-outline" size={17} color={COLORS.text} />
-          <Text style={styles.accountBtnText}>
-            Rekening{paymentMethods.length > 0 ? ` (${paymentMethods.length})` : ''}
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.topActions}>
+          <TouchableOpacity style={styles.accountBtn} onPress={onOpenGeminiKey}>
+            <Ionicons
+              name={hasGeminiKey ? 'sparkles' : 'key-outline'}
+              size={15}
+              color={hasGeminiKey ? COLORS.success : COLORS.text}
+            />
+            <Text style={styles.accountBtnText}>AI Key</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.accountBtn} onPress={onOpenPayments}>
+            <Ionicons name="wallet-outline" size={16} color={COLORS.text} />
+            <Text style={styles.accountBtnText}>
+              Rekening{paymentMethods.length > 0 ? ` (${paymentMethods.length})` : ''}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {otaUpdateReady && onApplyOtaUpdate && (
@@ -268,6 +282,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.textSecondary,
     marginTop: 1,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   accountBtn: {
     flexDirection: 'row',

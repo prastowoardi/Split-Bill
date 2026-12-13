@@ -9,6 +9,7 @@ const {
   calculateSplit,
 } = require('../../../.test-dist/utils/splitCalculator.js');
 const { parseReceiptText, parseOcrBlocks } = require('../../../.test-dist/utils/receiptParser.js');
+const { parseGeminiReceiptJson } = require('../../../.test-dist/utils/geminiReceiptScanner.js');
 const { createDefaultCharges } = require('../../../.test-dist/utils/formatters.js');
 
 function makeBaseBill(overrides = {}) {
@@ -178,4 +179,30 @@ test('parseReceiptText handles OCR O-as-zero, spaced thousands, and qty x unitPr
   assert.equal(parsed.items[0].unitPrice, 25000);
   assert.equal(parsed.items[1].name, 'Es Teh Manis');
   assert.equal(parsed.items[1].unitPrice, 8000);
+});
+
+test('parseGeminiReceiptJson parses JSON wrapped in markdown fences and validates fields', () => {
+  const rawJson = `\`\`\`json
+  {
+    "title": "Kopi Kenangan",
+    "items": [
+      { "name": "Kopi Susu", "qty": 2, "unitPrice": 18000 },
+      { "name": "Roti", "qty": 1, "unitPrice": "12.000" },
+      { "name": "", "qty": 1, "unitPrice": 5000 }
+    ],
+    "taxNominal": 4800,
+    "serviceNominal": 0,
+    "extraFee": 2000,
+    "discountNominal": 5000
+  }
+  \`\`\``;
+  const res = parseGeminiReceiptJson(rawJson);
+  assert.equal(res.title, 'Kopi Kenangan');
+  assert.equal(res.parsed.items.length, 2);
+  assert.equal(res.parsed.items[0].qty, 2);
+  assert.equal(res.parsed.items[0].unitPrice, 18000);
+  assert.equal(res.parsed.items[1].unitPrice, 12000);
+  assert.equal(res.parsed.taxNominal, 4800);
+  assert.equal(res.parsed.extraFee, 2000);
+  assert.equal(res.parsed.discountNominal, 5000);
 });

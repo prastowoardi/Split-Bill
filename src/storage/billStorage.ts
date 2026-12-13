@@ -4,6 +4,7 @@ import { BillRecord, PaymentInfo } from '../types/bill';
 const BILLS_KEY = '@patungin:bills_v1';
 const SAVED_FRIENDS_KEY = '@patungin:friends_v1';
 const PAYMENT_METHODS_KEY = '@patungin:payments_v1';
+const GEMINI_KEY_STORAGE = '@patungin:gemini_api_key_v1';
 
 export async function loadBills(): Promise<BillRecord[]> {
   try {
@@ -84,4 +85,24 @@ export async function loadPaymentMethods(): Promise<PaymentInfo[]> {
 export async function savePaymentMethods(methods: PaymentInfo[]): Promise<PaymentInfo[]> {
   await AsyncStorage.setItem(PAYMENT_METHODS_KEY, JSON.stringify(methods));
   return methods;
+}
+
+export async function loadGeminiApiKey(): Promise<string> {
+  try {
+    const stored = await AsyncStorage.getItem(GEMINI_KEY_STORAGE);
+    if (stored && stored.trim()) return stored.trim();
+  } catch {
+    // ignore storage read error
+  }
+  return process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() || '';
+}
+
+export async function saveGeminiApiKey(apiKey: string): Promise<string> {
+  const clean = apiKey.trim();
+  if (!clean) {
+    await AsyncStorage.removeItem(GEMINI_KEY_STORAGE);
+    return '';
+  }
+  await AsyncStorage.setItem(GEMINI_KEY_STORAGE, clean);
+  return clean;
 }

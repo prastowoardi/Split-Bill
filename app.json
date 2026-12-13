@@ -54,17 +54,7 @@
           "photosPermission": "Patungin membutuhkan akses galeri untuk melampirkan foto struk belanja.",
           "cameraPermission": "Patungin membutuhkan akses kamera untuk memotret struk belanja."
         }
-      ],
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "enableMinifyInReleaseBuilds": true,
-            "extraProguardRules": "-keep class com.google.mlkit.** { *; }\n-dontwarn com.google.mlkit.**\n-keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }\n-dontwarn com.google.android.gms.internal.mlkit_vision_text_common.**\n-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }\n-dontwarn com.google.android.gms.internal.mlkit_vision_common.**\n-keep class com.google.android.gms.vision.** { *; }\n-dontwarn com.google.android.gms.vision.**\n-keep class com.google.firebase.components.** { *; }\n-keep class expo.modules.textextractor.** { *; }"
-          }
-        }
-      ],
-      "./plugins/withMlKitOcr"
+      ]
     ],
     "extra": {
       "eas": {
