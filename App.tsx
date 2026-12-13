@@ -1,19 +1,180 @@
+import React, { useEffect, useState } from 'react';
+import { BackHandler, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { BillRecord, PaymentInfo, SplitMode } from './src/types/bill';
+import {
+  deleteBill,
+  loadBills,
+  loadPaymentMethods,
+  loadSavedFriends,
+  saveBill,
+  savePaymentMethods,
+} from './src/storage/billStorage';
+import {
+  createDefaultCharges,
+  generateId,
+} from './src/utils/formatters';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { BillEditorScreen } from './src/screens/BillEditorScreen';
+import { BillSummaryScreen } from './src/screens/BillSummaryScreen';
+import { PaymentMethodsModal } from './src/components/PaymentMethodsModal';
+import { COLORS } from './src/theme/colors';
+import { applyOtaUpdate, checkAndFetchOtaUpdate } from './src/utils/otaUpdates';
+
+type ScreenRoute =
+  | { name: 'home' }
+  | { name: 'editor'; bill: BillRecord }
+  | { name: 'summary'; billId: string };
 
 export default function App() {
+  const [loading, setLoading] = useState(true);
+  const [bills, setBills] = useState<BillRecord[]>([]);
+  const [savedFriends, setSavedFriends] = useState<string[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentInfo[]>([]);
+  const [route, setRoute] = useState<ScreenRoute>({ name: 'home' });
+  const [paymentsModalVisible, setPaymentsModalVisible] = useState(false);
+  const [otaUpdateReady, setOtaUpdateReady] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const [loadedBills, loadedFriends, loadedPayments] = await Promise.all([
+        loadBills(),
+        loadSavedFriends(),
+        loadPaymentMethods(),
+      ]);
+      setBills(loadedBills);
+      setSavedFriends(loadedFriends);
+      setPaymentMethods(loadedPayments);
+      setLoading(false);
+    })();
+
+    checkAndFetchOtaUpdate().then((res) => {
+      if (res.updateReady) {
+        setOtaUpdateReady(true);
+      }
+    });
+  }, []);
+
+  // Android hardware back button handling
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (route.name === 'editor' || route.name === 'summary') {
+        setRoute({ name: 'home' });
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [route.name]);
+
+  const refreshFriends = async () => {
+    const friends = await loadSavedFriends();
+    setSavedFriends(friends);
+  };
+
+  const handleCreateBill = (mode: SplitMode) => {
+    const now = new Date().toISOString();
+    const newBill: BillRecord = {
+      id: generateId('bill'),
+      title: '',
+      dateISO: now,
+      mode,
+      equalTotalAmount: 0,
+      participants: [],
+      items: [],
+      charges: createDefaultCharges(),
+      paymentInfo: paymentMethods[0],
+      updatedAt: now,
+    };
+    setRoute({ name: 'editor', bill: newBill });
+  };
+
+  const handleSaveAndContinue = async (billToSave: BillRecord) => {
+    const nextBills = await saveBill(billToSave);
+    setBills(nextBills);
+    await refreshFriends();
+    setRoute({ name: 'summary', billId: billToSave.id });
+  };
+
+  const handleUpdateBill = async (updated: BillRecord) => {
+    const nextBills = await saveBill(updated);
+    setBills(nextBills);
+  };
+
+  const handleDeleteBill = async (id: string) => {
+    const nextBills = await deleteBill(id);
+    setBills(nextBills);
+  };
+
+  const handleSavePaymentMethods = async (methods: PaymentInfo[]) => {
+    const saved = await savePaymentMethods(methods);
+    setPaymentMethods(saved);
+  };
+
+  const activeSummaryBill =
+    route.name === 'summary'
+      ? bills.find((b) => b.id === route.billId)
+      : undefined;
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
+      {loading ? (
+        <View style={styles.loadingScreen}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+        </View>
+      ) : route.name === 'editor' ? (
+        <BillEditorScreen
+          initialBill={route.bill}
+          savedFriends={savedFriends}
+          onBack={() => setRoute({ name: 'home' })}
+          onSaveAndContinue={handleSaveAndContinue}
+        />
+      ) : route.name === 'summary' && activeSummaryBill ? (
+        <BillSummaryScreen
+          bill={activeSummaryBill}
+          paymentMethods={paymentMethods}
+          onBack={() => setRoute({ name: 'home' })}
+          onEdit={() => setRoute({ name: 'editor', bill: activeSummaryBill })}
+          onUpdateBill={handleUpdateBill}
+          onOpenPaymentsModal={() => setPaymentsModalVisible(true)}
+        />
+      ) : (
+        <HomeScreen
+          bills={bills}
+          paymentMethods={paymentMethods}
+          otaUpdateReady={otaUpdateReady}
+          onApplyOtaUpdate={applyOtaUpdate}
+          onCreateBill={handleCreateBill}
+          onOpenBill={(b) => setRoute({ name: 'summary', billId: b.id })}
+          onEditBill={(b) => setRoute({ name: 'editor', bill: b })}
+          onDeleteBill={handleDeleteBill}
+          onOpenPayments={() => setPaymentsModalVisible(true)}
+        />
+      )}
+
+      <PaymentMethodsModal
+        visible={paymentsModalVisible}
+        methods={paymentMethods}
+        onClose={() => setPaymentsModalVisible(false)}
+        onSaveMethods={handleSavePaymentMethods}
+        onSelectMethod={
+          route.name === 'summary' && activeSummaryBill
+            ? (method) => {
+                handleUpdateBill({ ...activeSummaryBill, paymentInfo: method });
+              }
+            : undefined
+        }
+      />
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  loadingScreen: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },

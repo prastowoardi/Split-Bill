@@ -1,25 +1,57 @@
 {
   "expo": {
-    "name": "SplitBillApp",
-    "slug": "SplitBillApp",
+    "name": "Patungin",
+    "slug": "patungin",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
+    "scheme": "patungin",
     "userInterfaceStyle": "light",
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F7F6F2"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.moonsky.patungin",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Patungin membutuhkan akses kamera agar Anda bisa memotret struk belanja sebagai referensi saat membagi tagihan.",
+        "NSPhotoLibraryUsageDescription": "Patungin membutuhkan akses galeri agar Anda bisa memilih foto struk belanja."
+      }
     },
     "android": {
+      "package": "com.moonsky.patungin",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0D9488",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Patungin membutuhkan akses galeri untuk melampirkan foto struk belanja.",
+          "cameraPermission": "Patungin membutuhkan akses kamera untuk memotret struk belanja."
+        }
+      ]
+    ]
   }
 }
