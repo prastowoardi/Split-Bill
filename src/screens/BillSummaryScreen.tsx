@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -40,11 +40,25 @@ export function BillSummaryScreen({
   const insets = useSafeAreaInsets();
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
   const [copiedJustNow, setCopiedJustNow] = useState(false);
+  const [selectedShareIds, setSelectedShareIds] = useState<string[]>(() =>
+    bill.participants.map((p) => p.id)
+  );
+
+  useEffect(() => {
+    const validIds = new Set(bill.participants.map((p) => p.id));
+    setSelectedShareIds((prev) => {
+      const kept = prev.filter((id) => validIds.has(id));
+      if (kept.length === 0 && bill.participants.length > 0 && prev.length === 0) {
+        return bill.participants.map((p) => p.id);
+      }
+      return kept;
+    });
+  }, [bill.participants]);
 
   const summary = useMemo(() => calculateSplit(bill), [bill]);
   const shareText = useMemo(
-    () => buildWhatsAppShareText(bill, summary),
-    [bill, summary]
+    () => buildWhatsAppShareText(bill, summary, selectedShareIds),
+    [bill, summary, selectedShareIds]
   );
 
   const togglePaid = (participantId: string) => {
@@ -87,28 +101,55 @@ export function BillSummaryScreen({
     }));
   };
 
+  const toggleShareSelect = (participantId: string) => {
+    Haptics.selectionAsync().catch(() => {});
+    setSelectedShareIds((prev) =>
+      prev.includes(participantId)
+        ? prev.filter((id) => id !== participantId)
+        : [...prev, participantId]
+    );
+  };
+
+  const selectAllForShare = () => {
+    Haptics.selectionAsync().catch(() => {});
+    setSelectedShareIds(bill.participants.map((p) => p.id));
+  };
+
+  const selectUnpaidForShare = () => {
+    Haptics.selectionAsync().catch(() => {});
+    setSelectedShareIds(
+      bill.participants.filter((p) => !p.paid).map((p) => p.id)
+    );
+  };
+
+  const clearShareSelection = () => {
+    Haptics.selectionAsync().catch(() => {});
+    setSelectedShareIds([]);
+  };
+
   const handleCopyAll = async () => {
+    if (selectedShareIds.length === 0) {
+      showAlert('Belum ada yang ditandai', 'Tandai minimal 1 peserta untuk disalin.');
+      return;
+    }
     await Clipboard.setStringAsync(shareText);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setCopiedJustNow(true);
     setTimeout(() => setCopiedJustNow(false), 2000);
   };
 
-  const handleCopyPerson = async (name: string, totalDue: number) => {
-    const payLine = bill.paymentInfo?.accountNumber
-      ? `\nTransfer ke ${bill.paymentInfo.label}: ${bill.paymentInfo.accountNumber}${
-          bill.paymentInfo.accountName ? ` (a.n ${bill.paymentInfo.accountName})` : ''
-        }`
-      : '';
-    const msg = `Halo ${name}, patungan "${
-      bill.title || 'Patungan'
-    }" bagian kamu ${formatRupiah(totalDue)} ya.${payLine}`;
+  const handleCopyPerson = async (participantId: string, name: string) => {
+    const msg = buildWhatsAppShareText(bill, summary, [participantId]);
     await Clipboard.setStringAsync(msg);
     Haptics.selectionAsync().catch(() => {});
     showAlert('Tersalin', `Tagihan ${name} disalin ke clipboard.`);
   };
 
   const handleShare = async () => {
+    if (selectedShareIds.length === 0) {
+      showAlert('Belum ada yang ditandai', 'Tandai minimal 1 peserta untuk dikirim ke WhatsApp.');
+      return;
+    }
     try {
       await Share.share({
         message: shareText,
@@ -267,9 +308,52 @@ export function BillSummaryScreen({
           </Text>
         </View>
 
+        <View style={styles.shareFilterRow}>
+          <Text style={styles.shareFilterLabel}>
+            Kirim WA ({selectedShareIds.length}/{bill.participants.length}):
+          </Text>
+          <View style={styles.shareFilterChips}>
+            <TouchableOpacity
+              style={[
+                styles.filterChip,
+                selectedShareIds.length === bill.participants.length &&
+                  bill.participants.length > 0 &&
+                  styles.filterChipActive,
+              ]}
+              onPress={selectAllForShare}
+            >
+              <Text
+                style={[
+                  styles.filterChipText,
+                  selectedShareIds.length === bill.participants.length &&
+                    bill.participants.length > 0 &&
+                    styles.filterChipTextActive,
+                ]}
+              >
+                Semua
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.filterChip}
+              onPress={selectUnpaidForShare}
+            >
+              <Text style={styles.filterChipText}>Belum Lunas</Text>
+            </TouchableOpacity>
+            {selectedShareIds.length > 0 && (
+              <TouchableOpacity
+                style={styles.filterChip}
+                onPress={clearShareSelection}
+              >
+                <Text style={styles.filterChipText}>Kosongkan</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
         <View style={styles.peopleGroup}>
           {summary.breakdowns.map((b, idx) => {
             const isExpanded = Boolean(expandedMap[b.participant.id]);
+            const isSelectedForShare = selectedShareIds.includes(b.participant.id);
             const isLast = idx === summary.breakdowns.length - 1;
             const hasDetails =
               bill.mode === 'itemized' &&
@@ -285,6 +369,18 @@ export function BillSummaryScreen({
                 style={[styles.personRow, !isLast && styles.personRowDivider]}
               >
                 <View style={styles.personTop}>
+                  <TouchableOpacity
+                    onPress={() => toggleShareSelect(b.participant.id)}
+                    style={styles.shareCheckbox}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name={isSelectedForShare ? 'checkbox' : 'square-outline'}
+                      size={22}
+                      color={isSelectedForShare ? COLORS.primary : COLORS.textMuted}
+                    />
+                  </TouchableOpacity>
+
                   <TouchableOpacity
                     style={styles.personMainPress}
                     onPress={() => hasDetails && toggleExpand(b.participant.id)}
@@ -313,7 +409,7 @@ export function BillSummaryScreen({
                   <View style={styles.personActions}>
                     <TouchableOpacity
                       style={styles.copyMiniBtn}
-                      onPress={() => handleCopyPerson(b.participant.name, b.totalDue)}
+                      onPress={() => handleCopyPerson(b.participant.id, b.participant.name)}
                       hitSlop={6}
                     >
                       <Ionicons name="copy-outline" size={15} color={COLORS.textSecondary} />
@@ -387,18 +483,34 @@ export function BillSummaryScreen({
 
       {/* Bottom Share Bar */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <TouchableOpacity style={styles.copyBtn} onPress={handleCopyAll}>
+        <TouchableOpacity
+          style={[styles.copyBtn, selectedShareIds.length === 0 && styles.btnDisabled]}
+          onPress={handleCopyAll}
+        >
           <Ionicons
             name={copiedJustNow ? 'checkmark' : 'copy-outline'}
             size={17}
             color={COLORS.text}
           />
-          <Text style={styles.copyBtnText}>{copiedJustNow ? 'Tersalin' : 'Salin'}</Text>
+          <Text style={styles.copyBtnText}>
+            {copiedJustNow ? 'Tersalin' : `Salin (${selectedShareIds.length})`}
+          </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
+        <TouchableOpacity
+          style={[styles.shareBtn, selectedShareIds.length === 0 && styles.btnDisabled]}
+          onPress={handleShare}
+        >
           <Ionicons name="share-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.shareBtnText}>Bagikan ke WhatsApp</Text>
+          <Text style={styles.shareBtnText}>
+            {selectedShareIds.length === 1
+              ? `Kirim WA (${
+                  bill.participants.find((p) => p.id === selectedShareIds[0])?.name || '1 org'
+                })`
+              : selectedShareIds.length === bill.participants.length
+                ? 'Bagikan ke WhatsApp'
+                : `Kirim WA (${selectedShareIds.length} org)`}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -634,6 +746,49 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
     fontWeight: '600',
+  },
+  shareFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  shareFilterLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  shareFilterChips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  filterChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
+  },
+  shareCheckbox: {
+    paddingRight: 2,
+  },
+  btnDisabled: {
+    opacity: 0.45,
   },
   peopleGroup: {
     backgroundColor: COLORS.surface,

@@ -285,41 +285,97 @@ export function calculateSplit(bill: BillRecord): SplitSummary {
   };
 }
 
-export function buildWhatsAppShareText(bill: BillRecord, summary: SplitSummary): string {
+export function buildWhatsAppShareText(
+  bill: BillRecord,
+  summary: SplitSummary,
+  selectedParticipantIds?: string[]
+): string {
   const lines: string[] = [];
   const title = bill.title.trim() || 'Patungan Bareng';
-  lines.push(`🧾 *Order: ${title}*`);
-  lines.push(`📅 ${formatDateShort(bill.dateISO)}`);
-  lines.push(`💰 *Total Tagihan: ${formatRupiah(summary.grandTotal)}*`);
+  const selectedSet = selectedParticipantIds ? new Set(selectedParticipantIds) : null;
+  const targetBreakdowns = selectedSet
+    ? summary.breakdowns.filter((b) => selectedSet.has(b.participant.id))
+    : summary.breakdowns;
+  const isSingleSelected =
+    selectedSet !== null && targetBreakdowns.length === 1;
+  const isSubset =
+    selectedSet !== null &&
+    targetBreakdowns.length > 0 &&
+    targetBreakdowns.length < summary.breakdowns.length;
+  const selectedTotal = targetBreakdowns.reduce((sum, b) => sum + b.totalDue, 0);
 
-  if (bill.mode === 'itemized') {
-    const extras: string[] = [];
-    if (summary.taxAmount > 0) extras.push(`Pajak ${formatRupiah(summary.taxAmount)}`);
-    if (summary.serviceAmount > 0) extras.push(`Service ${formatRupiah(summary.serviceAmount)}`);
-    if (summary.extraFeeAmount > 0) extras.push(`Lainnya ${formatRupiah(summary.extraFeeAmount)}`);
-    if (summary.discountAmount > 0) extras.push(`Diskon -${formatRupiah(summary.discountAmount)}`);
-    if (extras.length > 0) {
-      lines.push(`📌 Termasuk: ${extras.join(' • ')}`);
+  if (isSingleSelected) {
+    const person = targetBreakdowns[0];
+    lines.push(`🧾 *Tagihan: ${title}*`);
+    lines.push(`📅 ${formatDateShort(bill.dateISO)}`);
+    lines.push(
+      `👤 *${person.participant.name}*: *${formatRupiah(person.totalDue)}*${
+        person.participant.paid ? ' ✅ Lunas' : ''
+      }`
+    );
+
+    if (bill.mode === 'itemized') {
+      const hasAnyDetail =
+        person.items.length > 0 ||
+        person.taxShare > 0 ||
+        person.serviceShare > 0 ||
+        person.extraFeeShare > 0 ||
+        person.discountShare > 0;
+      if (hasAnyDetail) {
+        lines.push('');
+        lines.push('*Rincian:*');
+        person.items.forEach((item) => {
+          const shareTag = item.sharedWithCount > 1 ? ` (÷${item.sharedWithCount})` : '';
+          lines.push(`• ${item.qty}x ${item.itemName}${shareTag} — ${formatRupiah(item.amount)}`);
+        });
+        if (person.taxShare > 0) lines.push(`• Pajak — ${formatRupiah(person.taxShare)}`);
+        if (person.serviceShare > 0) lines.push(`• Service — ${formatRupiah(person.serviceShare)}`);
+        if (person.extraFeeShare > 0) lines.push(`• Lainnya — ${formatRupiah(person.extraFeeShare)}`);
+        if (person.discountShare > 0) lines.push(`• Diskon — -${formatRupiah(person.discountShare)}`);
+      }
+    } else {
+      lines.push(`👥 Bagi Rata (${summary.breakdowns.length} orang)`);
     }
   } else {
-    lines.push(`👥 Bagi Rata (${summary.breakdowns.length} orang)`);
+    lines.push(`🧾 *Order: ${title}*`);
+    lines.push(`📅 ${formatDateShort(bill.dateISO)}`);
+    if (isSubset) {
+      lines.push(
+        `💰 *Total (${targetBreakdowns.length} orang): ${formatRupiah(selectedTotal)}*`
+      );
+    } else {
+      lines.push(`💰 *Total Tagihan: ${formatRupiah(summary.grandTotal)}*`);
+    }
+
+    if (bill.mode === 'itemized') {
+      const extras: string[] = [];
+      if (summary.taxAmount > 0) extras.push(`Pajak ${formatRupiah(summary.taxAmount)}`);
+      if (summary.serviceAmount > 0) extras.push(`Service ${formatRupiah(summary.serviceAmount)}`);
+      if (summary.extraFeeAmount > 0) extras.push(`Lainnya ${formatRupiah(summary.extraFeeAmount)}`);
+      if (summary.discountAmount > 0) extras.push(`Diskon -${formatRupiah(summary.discountAmount)}`);
+      if (extras.length > 0 && !isSubset) {
+        lines.push(`📌 Termasuk: ${extras.join(' • ')}`);
+      }
+    } else {
+      lines.push(`👥 Bagi Rata (${summary.breakdowns.length} orang)`);
+    }
+
+    lines.push('');
+    lines.push('*Rincian Per Orang:*');
+
+    targetBreakdowns.forEach((b, idx) => {
+      const status = b.participant.paid ? ' ✅ Lunas' : '';
+      lines.push(`${idx + 1}. *${b.participant.name}*: *${formatRupiah(b.totalDue)}*${status}`);
+      if (bill.mode === 'itemized' && b.items.length > 0) {
+        b.items.forEach((item) => {
+          const shareTag = item.sharedWithCount > 1 ? ` (÷${item.sharedWithCount})` : '';
+          lines.push(`   • ${item.qty}x ${item.itemName}${shareTag} — ${formatRupiah(item.amount)}`);
+        });
+      }
+    });
   }
 
-  lines.push('');
-  lines.push('*Rincian Per Orang:*');
-
-  summary.breakdowns.forEach((b, idx) => {
-    const status = b.participant.paid ? ' ✅ Lunas' : '';
-    lines.push(`${idx + 1}. *${b.participant.name}*: *${formatRupiah(b.totalDue)}*${status}`);
-    if (bill.mode === 'itemized' && b.items.length > 0) {
-      b.items.forEach((item) => {
-        const shareTag = item.sharedWithCount > 1 ? ` (÷${item.sharedWithCount})` : '';
-        lines.push(`   • ${item.qty}x ${item.itemName}${shareTag} — ${formatRupiah(item.amount)}`);
-      });
-    }
-  });
-
-  if (summary.unassignedItemsCount > 0) {
+  if (summary.unassignedItemsCount > 0 && !isSubset && !isSingleSelected) {
     lines.push('');
     lines.push(
       `⚠️ Catatan: ${summary.unassignedItemsCount} item (${formatRupiah(summary.unassignedSubtotal)}) belum dipilih pesertanya.`

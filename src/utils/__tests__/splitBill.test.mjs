@@ -206,3 +206,39 @@ test('parseGeminiReceiptJson parses JSON wrapped in markdown fences and validate
   assert.equal(res.parsed.extraFee, 2000);
   assert.equal(res.parsed.discountNominal, 5000);
 });
+
+test('buildWhatsAppShareText filters to selected participant(s) when marked', () => {
+  const bill = makeBaseBill({
+    items: [
+      { id: 'i1', name: 'Ramen', unitPrice: 60000, qty: 1, participantIds: ['p1'] },
+      { id: 'i2', name: 'Sushi', unitPrice: 40000, qty: 1, participantIds: ['p2'] },
+    ],
+    charges: {
+      ...createDefaultCharges(),
+      taxMode: 'percent',
+      taxPercent: 10,
+    },
+    paymentInfo: {
+      id: 'pay1',
+      label: 'BCA',
+      accountNumber: '123456',
+      accountName: 'Aku',
+    },
+  });
+  const summary = calculateSplit(bill);
+
+  // Single selected participant -> personal breakdown only
+  const singleText = buildWhatsAppShareText(bill, summary, ['p2']);
+  assert.match(singleText, /Tagihan: Makan Malam/);
+  assert.match(singleText, /Budi/);
+  assert.match(singleText, /Sushi/);
+  assert.doesNotMatch(singleText, /Ramen/);
+  assert.doesNotMatch(singleText, /Siti/);
+
+  // Subset of 2 participants -> includes only marked members
+  const subsetText = buildWhatsAppShareText(bill, summary, ['p1', 'p2']);
+  assert.match(subsetText, /Total \(2 orang\)/);
+  assert.match(subsetText, /Aku/);
+  assert.match(subsetText, /Budi/);
+  assert.doesNotMatch(subsetText, /Siti/);
+});
