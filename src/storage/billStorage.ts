@@ -71,6 +71,19 @@ export async function rememberFriends(names: string[]): Promise<string[]> {
   return capped;
 }
 
+export async function removeSavedFriend(name: string): Promise<string[]> {
+  const existing = await loadSavedFriends();
+  const target = name.trim().toLowerCase();
+  const updated = existing.filter((n) => n.trim().toLowerCase() !== target);
+  await AsyncStorage.setItem(SAVED_FRIENDS_KEY, JSON.stringify(updated));
+  return updated;
+}
+
+export async function clearSavedFriends(): Promise<string[]> {
+  await AsyncStorage.removeItem(SAVED_FRIENDS_KEY);
+  return [];
+}
+
 export async function loadPaymentMethods(): Promise<PaymentInfo[]> {
   try {
     const raw = await AsyncStorage.getItem(PAYMENT_METHODS_KEY);

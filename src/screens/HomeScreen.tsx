@@ -265,11 +265,7 @@ export function HomeScreen({
   const renderFooter = () => (
     <View style={styles.footerBox}>
       <View style={styles.footerTop}>
-        <Text style={styles.versionText}>
-          Patungin v{otaInfo.appVersion}
-          {otaInfo.updateIdShort ? ` · OTA ${otaInfo.updateIdShort}` : ''}
-          {otaInfo.channel ? ` (${otaInfo.channel})` : ''}
-        </Text>
+        <Text style={styles.versionText}>Patungin v{otaInfo.appVersion}</Text>
         <TouchableOpacity
           onPress={onCheckOtaUpdate}
           disabled={checkingOta}

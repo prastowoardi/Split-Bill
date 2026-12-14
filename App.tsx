@@ -4,11 +4,13 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BillRecord, PaymentInfo, SplitMode } from './src/types/bill';
 import {
+  clearSavedFriends,
   deleteBill,
   loadBills,
   loadGeminiApiKey,
   loadPaymentMethods,
   loadSavedFriends,
+  removeSavedFriend,
   saveBill,
   saveGeminiApiKey,
   savePaymentMethods,
@@ -172,6 +174,16 @@ export default function App() {
     setGeminiApiKey(saved);
   };
 
+  const handleRemoveSavedFriend = async (name: string) => {
+    const updated = await removeSavedFriend(name);
+    setSavedFriends(updated);
+  };
+
+  const handleClearSavedFriends = async () => {
+    const updated = await clearSavedFriends();
+    setSavedFriends(updated);
+  };
+
   const activeSummaryBill =
     route.name === 'summary'
       ? bills.find((b) => b.id === route.billId)
@@ -191,6 +203,8 @@ export default function App() {
           savedFriends={savedFriends}
           geminiApiKey={geminiApiKey}
           onOpenGeminiKey={() => setGeminiModalVisible(true)}
+          onRemoveSavedFriend={handleRemoveSavedFriend}
+          onClearSavedFriends={handleClearSavedFriends}
           onBack={() => setRoute({ name: 'home' })}
           onSaveAndContinue={handleSaveAndContinue}
         />

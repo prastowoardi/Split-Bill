@@ -52,6 +52,8 @@ interface Props {
   savedFriends: string[];
   geminiApiKey: string;
   onOpenGeminiKey: () => void;
+  onRemoveSavedFriend: (name: string) => void;
+  onClearSavedFriends: () => void;
   onBack: () => void;
   onSaveAndContinue: (bill: BillRecord) => void;
 }
@@ -62,6 +64,8 @@ export function BillEditorScreen({
   savedFriends,
   geminiApiKey,
   onOpenGeminiKey,
+  onRemoveSavedFriend,
+  onClearSavedFriends,
   onBack,
   onSaveAndContinue,
 }: Props) {
@@ -73,6 +77,7 @@ export function BillEditorScreen({
   const [bill, setBill] = useState<BillRecord>(initialBill);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [friendNameInput, setFriendNameInput] = useState('');
+  const [manageSavedFriends, setManageSavedFriends] = useState(false);
 
   // Quick add item state
   const [itemName, setItemName] = useState('');
@@ -623,7 +628,40 @@ export function BillEditorScreen({
 
           {savedFriends.length > 0 && (
             <View style={styles.savedFriendsWrap}>
-              <Text style={styles.microLabel}>Pernah ditambahkan:</Text>
+              <View style={styles.savedHeaderRow}>
+                <Text style={styles.microLabel}>Pernah ditambahkan:</Text>
+                <View style={styles.savedHeaderActions}>
+                  {manageSavedFriends && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        showConfirm(
+                          'Hapus semua nama tersimpan?',
+                          'Daftar nama teman yang pernah ditambahkan akan dikosongkan.',
+                          'Hapus Semua',
+                          () => {
+                            onClearSavedFriends();
+                            setManageSavedFriends(false);
+                          },
+                          true
+                        );
+                      }}
+                      hitSlop={8}
+                    >
+                      <Text style={[styles.manageLink, { color: COLORS.danger }]}>
+                        Hapus semua
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => setManageSavedFriends((v) => !v)}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.manageLink}>
+                      {manageSavedFriends ? 'Selesai' : 'Hapus'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {savedFriends.map((name) => {
                   const selected = bill.participants.some(
@@ -632,16 +670,41 @@ export function BillEditorScreen({
                   return (
                     <TouchableOpacity
                       key={name}
-                      onPress={() => toggleSavedFriend(name)}
-                      style={[styles.quickFriendChip, selected && styles.quickFriendChipActive]}
+                      onPress={() => {
+                        if (manageSavedFriends) {
+                          hapticTap();
+                          onRemoveSavedFriend(name);
+                        } else {
+                          toggleSavedFriend(name);
+                        }
+                      }}
+                      onLongPress={() => {
+                        showConfirm(
+                          `Hapus "${name}"?`,
+                          'Nama ini akan dihapus dari daftar pernah ditambahkan.',
+                          'Hapus',
+                          () => onRemoveSavedFriend(name),
+                          true
+                        );
+                      }}
+                      style={[
+                        styles.quickFriendChip,
+                        selected && !manageSavedFriends && styles.quickFriendChipActive,
+                        manageSavedFriends && styles.quickFriendChipDelete,
+                      ]}
                     >
                       <Text
                         style={[
                           styles.quickFriendText,
-                          selected && styles.quickFriendTextActive,
+                          selected && !manageSavedFriends && styles.quickFriendTextActive,
+                          manageSavedFriends && { color: COLORS.danger },
                         ]}
                       >
-                        {selected ? `✓ ${name}` : `+ ${name}`}
+                        {manageSavedFriends
+                          ? `× ${name}`
+                          : selected
+                            ? `✓ ${name}`
+                            : `+ ${name}`}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -1374,10 +1437,25 @@ const styles = StyleSheet.create({
   savedFriendsWrap: {
     marginTop: 12,
   },
+  savedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  savedHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  manageLink: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
   microLabel: {
     fontSize: 12,
     color: COLORS.textSecondary,
-    marginBottom: 6,
   },
   quickFriendChip: {
     paddingHorizontal: 11,
@@ -1387,6 +1465,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     marginRight: 8,
+  },
+  quickFriendChipDelete: {
+    backgroundColor: COLORS.dangerSoft,
+    borderColor: '#FECACA',
   },
   quickFriendChipActive: {
     backgroundColor: COLORS.primary,

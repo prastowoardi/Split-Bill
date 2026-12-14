@@ -32,8 +32,8 @@
     "build:apk": "npx eas-cli@latest build --platform android --profile preview",
     "build:ios": "npx eas-cli@latest build --platform ios --profile production",
     "ota:init": "npx eas-cli@latest init && npx eas-cli@latest update:configure",
-    "ota:prod": "npx eas-cli@latest update --channel production --environment production",
-    "ota:preview": "npx eas-cli@latest update --channel preview --environment preview"
+    "ota:prod": "node ./scripts/publish-ota.js --channel=production --environment=production",
+    "ota:preview": "node ./scripts/publish-ota.js --channel=preview --environment=preview"
   },
   "private": true
 }

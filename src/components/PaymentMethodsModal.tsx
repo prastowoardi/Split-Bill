@@ -30,7 +30,7 @@ export function PaymentMethodsModal({
   onSaveMethods,
   onSelectMethod,
 }: Props) {
-  const [label, setLabel] = useState('BCA');
+  const [label, setLabel] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
 
