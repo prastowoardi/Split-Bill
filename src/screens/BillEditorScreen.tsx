@@ -431,7 +431,13 @@ export function BillEditorScreen({
   ) => {
     setBill((prev) => ({
       ...prev,
-      charges: { ...prev.charges, [key]: value },
+      charges: {
+        ...prev.charges,
+        [key]: value,
+        ...(key === 'allocationMode' && prev.charges.discountAllocationMode === undefined
+          ? { discountAllocationMode: prev.charges.allocationMode }
+          : {}),
+      },
     }));
   };
 
@@ -1225,42 +1231,53 @@ export function BillEditorScreen({
 
               {bill.mode === 'itemized' && (
                 <View style={styles.allocationBox}>
-                  <Text style={styles.allocationTitle}>Pembagian biaya tambahan & diskon:</Text>
-                  <View style={styles.allocationRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.allocBtn,
-                        bill.charges.allocationMode === 'proportional' && styles.allocBtnActive,
-                      ]}
-                      onPress={() => updateChargeField('allocationMode', 'proportional')}
+                  {[
+                    {
+                      key: 'allocationMode' as const,
+                      title: 'Pembagian biaya (pajak, service, ongkir):',
+                      value: bill.charges.allocationMode,
+                    },
+                    {
+                      key: 'discountAllocationMode' as const,
+                      title: 'Pembagian diskon / promo:',
+                      value:
+                        bill.charges.discountAllocationMode ??
+                        bill.charges.allocationMode,
+                    },
+                  ].map((group, idx) => (
+                    <View
+                      key={group.key}
+                      style={idx > 0 ? styles.allocationGroupSpacing : undefined}
                     >
-                      <Text
-                        style={[
-                          styles.allocBtnText,
-                          bill.charges.allocationMode === 'proportional' &&
-                            styles.allocBtnTextActive,
-                        ]}
-                      >
-                        Proporsional
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.allocBtn,
-                        bill.charges.allocationMode === 'equal' && styles.allocBtnActive,
-                      ]}
-                      onPress={() => updateChargeField('allocationMode', 'equal')}
-                    >
-                      <Text
-                        style={[
-                          styles.allocBtnText,
-                          bill.charges.allocationMode === 'equal' && styles.allocBtnTextActive,
-                        ]}
-                      >
-                        Bagi Rata
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                      <Text style={styles.allocationTitle}>{group.title}</Text>
+                      <View style={styles.allocationRow}>
+                        {(
+                          [
+                            { mode: 'proportional', label: 'Proporsional' },
+                            { mode: 'equal', label: 'Bagi Rata' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = group.value === opt.mode;
+                          return (
+                            <TouchableOpacity
+                              key={opt.mode}
+                              style={[styles.allocBtn, active && styles.allocBtnActive]}
+                              onPress={() => updateChargeField(group.key, opt.mode)}
+                            >
+                              <Text
+                                style={[
+                                  styles.allocBtnText,
+                                  active && styles.allocBtnTextActive,
+                                ]}
+                              >
+                                {opt.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
                 </View>
               )}
             </View>
@@ -1981,6 +1998,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     borderRadius: 10,
     padding: 10,
+  },
+  allocationGroupSpacing: {
+    marginTop: 10,
   },
   allocationTitle: {
     fontSize: 12,

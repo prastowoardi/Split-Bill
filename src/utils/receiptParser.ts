@@ -43,6 +43,10 @@ const IGNORE_KEYWORDS = [
   'meja',
   'table',
   'dpp',
+  'harga jual',
+  'nilai jual',
+  'total dpp',
+  'total ppn',
   'uang diterima',
 ];
 
@@ -106,6 +110,18 @@ function extractTrailingPrice(
   );
   if (inlineUnitPattern) {
     textWithoutPrice = `${inlineUnitPattern[2]}x ${inlineUnitPattern[1].trim()}`;
+  } else {
+    // Handle retail/minimarket receipts like "INDOMIE GORENG 2 3.100" before line total "6.200"
+    const retailUnitPattern = textWithoutPrice.match(
+      /^(.+?)\s+(\d{1,2})\s+(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+)$/i
+    );
+    if (retailUnitPattern) {
+      const qty = parseInt(retailUnitPattern[2], 10);
+      const unitPrice = parseInt(retailUnitPattern[3].replace(/[.,]/g, ''), 10);
+      if (qty >= 1 && qty <= 99 && unitPrice > 0 && qty * unitPrice === amount) {
+        textWithoutPrice = `${qty}x ${retailUnitPattern[1].trim()}`;
+      }
+    }
   }
 
   return { textWithoutPrice, amount, isNegative };
@@ -282,6 +298,14 @@ export function parseReceiptText(rawText: string): ParsedReceiptResult {
     }
 
     const labelLower = extracted.textWithoutPrice.toLowerCase();
+
+    if (
+      (/\bdpp\b/.test(labelLower) && /\bppn\b/.test(labelLower)) ||
+      /sudah termasuk (?:pajak|ppn)|termasuk ppn|\banda hemat\b/.test(labelLower)
+    ) {
+      ignoredLines += 1;
+      continue;
+    }
 
     if (
       extracted.isNegative ||

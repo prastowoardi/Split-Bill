@@ -31,6 +31,7 @@ export interface ChargeInput {
   discountNominal: number;
   extraFee: number;
   allocationMode: ExtraAllocationMode;
+  discountAllocationMode?: ExtraAllocationMode;
 }
 
 export interface PaymentInfo {

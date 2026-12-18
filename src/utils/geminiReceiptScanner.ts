@@ -26,7 +26,8 @@ const GEMINI_PROMPT = `Baca foto struk belanja Indonesia ini dan kembalikan JSON
 Aturan:
 - unitPrice = harga satuan per 1 item (Rupiah bulat). Jika "2x Kopi 50.000" -> qty:2, unitPrice:25000.
 - Jangan masukkan Subtotal, Total, Grand Total, Tunai, Cash, QRIS, Kembalian ke items.
-- taxNominal = PB1/PPN/Pajak; serviceNominal = Service charge; extraFee = Ongkir/Bungkus/Aplikasi; discountNominal = total diskon/promo positif.`;
+- taxNominal = PB1/PPN/Pajak yang ditambahkan ke tagihan; jika struk minimarket/retail (Indomaret/Alfamart) hanya mencantumkan info "DPP/PPN" atau "Sudah termasuk pajak" karena harga item sudah termasuk PPN, isi taxNominal: 0.
+- serviceNominal = Service charge/Biaya layanan; extraFee = Ongkir/Bungkus/Aplikasi/Lainnya; discountNominal = total diskon/promo positif.`;
 
 function toPositiveInt(val: unknown): number {
   if (typeof val === 'number' && Number.isFinite(val)) {

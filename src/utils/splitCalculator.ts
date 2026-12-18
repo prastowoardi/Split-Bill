@@ -210,11 +210,17 @@ export function calculateSplit(bill: BillRecord): SplitSummary {
   }
 
   const exactSubtotals = participants.map((p) => personExactSubtotalMap.get(p.id) ?? 0);
-  const useProportional =
-    bill.charges.allocationMode === 'proportional' && assignedSubtotal > 0;
-  const chargeWeights = useProportional
-    ? exactSubtotals
-    : participants.map(() => 1);
+  const equalWeights = participants.map(() => 1);
+  const feeWeights =
+    bill.charges.allocationMode === 'proportional' && assignedSubtotal > 0
+      ? exactSubtotals
+      : equalWeights;
+  const discountAllocationMode =
+    bill.charges.discountAllocationMode ?? bill.charges.allocationMode;
+  const discountWeights =
+    discountAllocationMode === 'proportional' && assignedSubtotal > 0
+      ? exactSubtotals
+      : equalWeights;
 
   // When items are unassigned, allocate charges across the assigned portion proportionally,
   // or distribute full charges when all items are assigned.
@@ -225,10 +231,10 @@ export function calculateSplit(bill: BillRecord): SplitSummary {
   const effectiveDiscount = Math.round(discountAmount * assignedRatio);
 
   const itemSubtotalShares = allocateIntegersProportionally(assignedSubtotal, exactSubtotals);
-  const taxShares = allocateIntegersProportionally(effectiveTax, chargeWeights);
-  const serviceShares = allocateIntegersProportionally(effectiveService, chargeWeights);
-  const extraShares = allocateIntegersProportionally(effectiveExtra, chargeWeights);
-  const discountShares = allocateIntegersProportionally(effectiveDiscount, chargeWeights);
+  const taxShares = allocateIntegersProportionally(effectiveTax, feeWeights);
+  const serviceShares = allocateIntegersProportionally(effectiveService, feeWeights);
+  const extraShares = allocateIntegersProportionally(effectiveExtra, feeWeights);
+  const discountShares = allocateIntegersProportionally(effectiveDiscount, discountWeights);
 
   const assignableGrandTotal = Math.max(
     0,

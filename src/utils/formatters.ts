@@ -82,5 +82,6 @@ export function createDefaultCharges(): BillRecord['charges'] {
     discountNominal: 0,
     extraFee: 0,
     allocationMode: 'proportional',
+    discountAllocationMode: 'proportional',
   };
 }
